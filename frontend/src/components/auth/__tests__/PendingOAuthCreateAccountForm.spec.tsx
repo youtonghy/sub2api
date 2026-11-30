@@ -143,27 +143,38 @@ describe('PendingOAuthCreateAccountForm', () => {
     expect(pageText()).toContain('auth.alreadyHaveAccount')
   })
 
-  it('hides email verification controls when public settings disable email verification', async () => {
+  // 后端 createPendingOAuthAccount → RegisterOAuthEmailAccount 无条件校验本地邮箱验证码，
+  // 与全局 email_verify_enabled 无关。关闭全局邮箱验证时，表单仍须提供发码入口并提交验证码，
+  // 否则用户只能拿到 EMAIL_VERIFY_REQUIRED 且无从补救。
+  it('keeps email verification controls when public settings disable email verification', async () => {
     getPublicSettings.mockResolvedValue({
       email_verify_enabled: false,
       turnstile_enabled: false,
       turnstile_site_key: ''
     })
+    sendPendingOAuthVerifyCode.mockResolvedValue({ countdown: 60 })
 
     mountForm(<PendingOAuthCreateAccountForm testIdPrefix='linuxdo' initialEmail='prefill@example.com' isSubmitting={false} onSubmit={onSubmit} onSwitchToBind={vi.fn()} />)
 
     await flushPromises()
+    expect(screen.getByTestId('linuxdo-create-account-verify-code')).toBeInTheDocument()
+    expect(pageText()).toContain('auth.verificationCodeHint')
+
+    fireEvent.click(screen.getByTestId('linuxdo-create-account-send-code'))
+    await flushPromises()
+    expect(sendPendingOAuthVerifyCode).toHaveBeenCalledTimes(1)
+    expect(sendPendingOAuthVerifyCode.mock.calls[0]?.[0]).toMatchObject({ email: 'prefill@example.com' })
+
     setValue(screen.getByTestId('linuxdo-create-account-password'), 'secret-123')
+    fillOtp(screen.getByTestId('linuxdo-create-account-verify-code'), ' 135790 ')
     await submitForm()
 
-    expect(screen.queryByTestId('linuxdo-create-account-verify-code')).toBeNull()
-    expect(screen.queryByTestId('linuxdo-create-account-send-code')).toBeNull()
     expect(onSubmit.mock.calls).toEqual([
       [
         {
           email: 'prefill@example.com',
           password: 'secret-123',
-          verifyCode: ''
+          verifyCode: '135790'
         }
       ]
     ])

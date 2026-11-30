@@ -363,6 +363,8 @@ export default function ChannelFormDrawer({
     }
 
     const { group_ids, model_pricing, model_mapping, features_config } = formToAPI(current.platforms, editingChannel)
+    // Channel-level boolean: lets users see the actual response model in usage records.
+    features_config.expose_response_model = !!current.expose_response_model
 
     setSubmitting(true)
     try {
@@ -463,6 +465,15 @@ export default function ChannelFormDrawer({
           description={t('admin.channels.form.restrictModelsHint')}
           checked={formState.restrict_models}
           onChange={(value) => setField('restrict_models', value)}
+        />
+
+        {/* Expose actual response model to users */}
+        <ToggleRow
+          label={t('admin.channels.form.exposeResponseModel')}
+          description={t('admin.channels.form.exposeResponseModelHint')}
+          checked={formState.expose_response_model}
+          onChange={(value) => setField('expose_response_model', value)}
+          data-testid="channel-expose-response-model"
         />
 
         {/* Billing Basis */}

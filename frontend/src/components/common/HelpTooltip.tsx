@@ -4,8 +4,10 @@
  * 以及悬停时指针可移入提示框选中文字，因此保留自有实现。
  */
 import { Info, X } from 'lucide-react'
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+
+import { getTooltipPosition } from '@/utils/floatingPanel'
 
 import styles from './HelpTooltip.module.css'
 
@@ -35,23 +37,33 @@ export default function HelpTooltip({
   className
 }: HelpTooltipProps) {
   const [show, setShow] = useState(false)
-  const [position, setPosition] = useState({ top: 0, left: 0 })
+  // 上方放不下时翻到触发图标下方，两侧都放不下（手机窄屏）就贴视口边缘
+  const [position, setPosition] = useState({ top: 0, left: 0, below: false })
   const triggerRef = useRef<HTMLDivElement>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
 
-  const updatePosition = () => {
+  const updatePosition = useCallback(() => {
     const el = triggerRef.current
-    if (!el) return
+    const tip = tooltipRef.current
+    if (!el || !tip) return
     const rect = el.getBoundingClientRect()
-    setPosition({ top: rect.top, left: rect.left + rect.width / 2 })
-  }
+    const { left, top } = getTooltipPosition(
+      rect,
+      { width: tip.offsetWidth, height: tip.offsetHeight },
+      document.documentElement.clientWidth || window.innerWidth,
+      window.innerHeight
+    )
+    setPosition({ top, left, below: top >= rect.bottom })
+  }, [])
 
-  const openTooltip = () => {
-    updatePosition()
-    setShow(true)
-  }
+  const openTooltip = () => setShow(true)
 
   const closeTooltip = () => setShow(false)
+
+  // 提示框显示后才有尺寸，绘制前按实际宽高定位
+  useLayoutEffect(() => {
+    if (show) updatePosition()
+  }, [show, updatePosition])
 
   useEffect(() => {
     if (!show) return
@@ -65,12 +77,7 @@ export default function HelpTooltip({
     const onDocumentKeydown = (event: KeyboardEvent) => {
       if (trigger === 'click' && event.key === 'Escape') setShow(false)
     }
-    const onViewportChange = () => {
-      const el = triggerRef.current
-      if (!el) return
-      const rect = el.getBoundingClientRect()
-      setPosition({ top: rect.top, left: rect.left + rect.width / 2 })
-    }
+    const onViewportChange = () => updatePosition()
     document.addEventListener('click', onDocumentClick, true)
     document.addEventListener('keydown', onDocumentKeydown)
     window.addEventListener('resize', onViewportChange)
@@ -81,7 +88,7 @@ export default function HelpTooltip({
       window.removeEventListener('resize', onViewportChange)
       window.removeEventListener('scroll', onViewportChange, true)
     }
-  }, [show, trigger])
+  }, [show, trigger, updatePosition])
 
   // 悬停模式下指针在触发图标与提示框之间往返时保持打开，便于选中提示里的文字。
   const onLeave = (event: ReactMouseEvent) => {
@@ -123,9 +130,10 @@ export default function HelpTooltip({
           role="tooltip"
           className={styles.tooltip}
           data-trigger={trigger}
+          data-side={position.below ? 'bottom' : 'top'}
           style={{
             display: show ? undefined : 'none',
-            top: `calc(${position.top}px - 8px)`,
+            top: `${position.top}px`,
             left: `${position.left}px`,
             width
           }}

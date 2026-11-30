@@ -28,6 +28,10 @@
   color: var(--success);
 }
 
+.errorCount {
+  color: var(--danger);
+}
+
 .error {
   color: var(--danger);
   font-size: var(--text-xs);

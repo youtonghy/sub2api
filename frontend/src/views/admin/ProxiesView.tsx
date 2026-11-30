@@ -596,9 +596,27 @@ export default function ProxiesView() {
               city: undefined
             }
         next.latency_message = result.message
+        next.latency_checked_at = new Date().toISOString()
         return next
       })
     )
+  }
+
+  // Mirrors the backend quality snapshot: it overwrites latency/IP/location whether or not
+  // base connectivity passed, so the row stays consistent without a reload.
+  // 只更新当前页里存在的行（applyLatencyResult 对不存在的行不做任何事）
+  const applyQualityLatencyResult = (proxyId: number, result: ProxyQualityCheckResult) => {
+    const baseStep = result.items.find((item) => item.target === 'base_connectivity')
+    applyLatencyResult(proxyId, {
+      success: baseStep?.status === 'pass',
+      latency_ms: result.base_latency_ms || undefined,
+      message: result.summary,
+      ip_address: result.exit_ip,
+      country: result.country,
+      country_code: result.country_code,
+      region: result.region,
+      city: result.city
+    })
   }
 
   const applyQualityResult = (proxyId: number, result: ProxyQualityCheckResult) => {
@@ -666,17 +684,7 @@ export default function ProxiesView() {
       setQualityReport(result)
       setShowQualityReportDialog(true)
 
-      const baseStep = result.items.find((item) => item.target === 'base_connectivity')
-      if (baseStep && baseStep.status === 'pass') {
-        applyLatencyResult(proxy.id, {
-          success: true,
-          latency_ms: result.base_latency_ms,
-          message: result.summary,
-          ip_address: result.exit_ip,
-          country: result.country,
-          country_code: result.country_code
-        })
-      }
+      applyQualityLatencyResult(proxy.id, result)
       applyQualityResult(proxy.id, result)
 
       appStore.showSuccess(t('admin.proxies.qualityCheckDone', { score: result.score, grade: result.grade }))
@@ -706,18 +714,7 @@ export default function ProxiesView() {
         startQualityCheckingProxy(current)
         try {
           const result = await adminAPI.proxies.checkProxyQuality(current)
-          const baseStep = result.items.find((item) => item.target === 'base_connectivity')
-          if (baseStep && baseStep.status === 'pass') {
-            // 只更新当前页里存在的行（applyLatencyResult 对不存在的行不做任何事）
-            applyLatencyResult(current, {
-              success: true,
-              latency_ms: result.base_latency_ms,
-              message: result.summary,
-              ip_address: result.exit_ip,
-              country: result.country,
-              country_code: result.country_code
-            })
-          }
+          applyQualityLatencyResult(current, result)
           applyQualityResult(current, result)
           if (result.challenge_count > 0) {
             challenge++
@@ -1137,11 +1134,14 @@ export default function ProxiesView() {
         <span className={styles.muted}>-</span>
       ),
     location: ({ row }) => (
-      <div className={styles.locationCell}>
-        {row.country_code ? (
-          <img className={styles.flag} src={flagUrl(row.country_code)} alt={row.country || row.country_code} />
-        ) : null}
-        {formatLocation(row) ? <span>{formatLocation(row)}</span> : <span className={styles.muted}>-</span>}
+      <div className={styles.stackXs}>
+        <div className={styles.locationCell}>
+          {row.country_code ? (
+            <img className={styles.flag} src={flagUrl(row.country_code)} alt={row.country || row.country_code} />
+          ) : null}
+          {formatLocation(row) ? <span>{formatLocation(row)}</span> : <span className={styles.muted}>-</span>}
+        </div>
+        {row.ip_address ? <span className={`${styles.small} ${styles.mono}`}>{row.ip_address}</span> : null}
       </div>
     ),
     account_count: ({ row, value }) =>
@@ -1193,7 +1193,16 @@ export default function ProxiesView() {
         </div>
       )
     },
-    created_at: ({ row }) => <span className={styles.small}>{formatDateTime(row.created_at)}</span>,
+    created_at: ({ row }) => (
+      <div className={styles.stackXs}>
+        <span className={styles.small}>{formatDateTime(row.created_at)}</span>
+        {row.latency_checked_at ? (
+          <span className={styles.mutedXs}>
+            {t('admin.proxies.lastCheckedAt', { time: formatDateTime(row.latency_checked_at) })}
+          </span>
+        ) : null}
+      </div>
+    ),
     status: ({ value }) => (
       <Badge tone={value === 'active' ? 'success' : 'danger'} size="sm">
         {t('admin.accounts.status.' + value)}

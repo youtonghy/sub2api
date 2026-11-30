@@ -75,6 +75,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.row dd[data-tone='danger'] {
+  color: var(--danger);
+}
+
 .row dd[data-tone='accent'] {
   color: var(--accent);
 }

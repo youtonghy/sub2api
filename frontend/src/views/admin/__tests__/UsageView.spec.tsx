@@ -31,6 +31,8 @@ const messages: Record<string, string> = {
   'admin.dashboard.day': 'Day',
   'admin.dashboard.hour': 'Hour',
   'admin.usage.failedToLoadUser': 'Failed to load user',
+  'admin.usage.user': 'User',
+  'admin.usage.username': 'Username',
   'admin.usage.requestId': 'Request ID',
   'admin.usage.upstreamRequestId': 'Upstream ID',
   'usage.requestedModel': 'Requested model',
@@ -533,6 +535,7 @@ describe('admin UsageView model audit export', () => {
         {
           id: 1,
           created_at: '2026-08-04T00:00:00Z',
+          user: { id: 7, email: 'alice@test.com', username: 'Alice' },
           model: 'gpt-5.6-sol',
           upstream_model: 'gpt-5.5',
           upstream_response_model: 'gpt-5.4',
@@ -571,9 +574,11 @@ describe('admin UsageView model audit export', () => {
     expect(exportList).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: true }), expect.anything())
 
     const headers = aoaToSheet.mock.calls[0][0][0] as string[]
-    expect(headers.slice(4, 8)).toEqual(['Requested model', 'Sent upstream model', 'Upstream response model', 'Upstream model mismatch'])
+    expect(headers.slice(1, 3)).toEqual(['User', 'Username'])
+    expect(headers.slice(5, 9)).toEqual(['Requested model', 'Sent upstream model', 'Upstream response model', 'Upstream model mismatch'])
     const row = sheetAddAoa.mock.calls[0][1][0] as unknown[]
-    expect(row.slice(4, 8)).toEqual(['gpt-5.6-sol', 'gpt-5.5', 'gpt-5.4', 'Yes'])
+    expect(row.slice(1, 3)).toEqual(['alice@test.com', 'Alice'])
+    expect(row.slice(5, 9)).toEqual(['gpt-5.6-sol', 'gpt-5.5', 'gpt-5.4', 'Yes'])
     expect(saveAs).toHaveBeenCalledTimes(1)
   })
 })

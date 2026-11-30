@@ -56,6 +56,8 @@ export interface ChannelFormState {
   description: string
   status: string
   restrict_models: boolean
+  /** Channel-level boolean: lets users see the actual response model in usage records. */
+  expose_response_model: boolean
   billing_model_source: string
   platforms: PlatformSection[]
   apply_pricing_to_account_stats: boolean
@@ -67,6 +69,7 @@ export function emptyChannelForm(): ChannelFormState {
     description: '',
     status: 'active',
     restrict_models: false,
+    expose_response_model: false,
     billing_model_source: 'channel_mapped',
     platforms: [],
     apply_pricing_to_account_stats: false

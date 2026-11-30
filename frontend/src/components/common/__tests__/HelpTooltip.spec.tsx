@@ -80,3 +80,22 @@ describe('HelpTooltip', () => {
     expect(tooltip.style.display).toBe('none')
   })
 })
+
+describe('HelpTooltip viewport placement', () => {
+  it('flips below the trigger when there is no room above and keeps the tooltip inside the viewport', () => {
+    const { container } = render(<HelpTooltip content="near the top" />)
+    const trigger = getTrigger(container)
+    const tooltip = getTooltipElement()
+    trigger.getBoundingClientRect = () => ({ top: 10, bottom: 26, left: 2, right: 18, width: 16, height: 16, x: 2, y: 10, toJSON: () => ({}) })
+    Object.defineProperty(tooltip, 'offsetWidth', { configurable: true, value: 200 })
+    Object.defineProperty(tooltip, 'offsetHeight', { configurable: true, value: 60 })
+
+    act(() => {
+      fireEvent.mouseEnter(trigger)
+    })
+
+    expect(tooltip.dataset.side).toBe('bottom')
+    expect(parseFloat(tooltip.style.top)).toBe(34)
+    expect(parseFloat(tooltip.style.left)).toBe(8)
+  })
+})

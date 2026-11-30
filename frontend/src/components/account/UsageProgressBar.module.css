@@ -21,7 +21,7 @@
   gap: var(--space-1);
 }
 
-/* 标签徽章：fixed 定宽居中保证账号页纵向对齐；auto 限宽截断左对齐 */
+/* 标签徽章：fixed 最小宽度居中，短标签对齐、长标签自行撑开不压进度条；auto 限宽截断左对齐 */
 .label {
   flex-shrink: 0;
   border-radius: 4px;
@@ -33,8 +33,9 @@
 }
 
 .label[data-label-width='fixed'] {
-  width: 32px;
+  min-width: 32px;
   text-align: center;
+  white-space: nowrap;
 }
 
 .label[data-label-width='auto'] {
@@ -80,8 +81,9 @@
 .fill[data-level='danger'] { background: var(--danger); }
 
 .percent {
-  width: 32px;
+  min-width: 32px;
   flex-shrink: 0;
+  white-space: nowrap;
   color: var(--text-secondary);
   font-size: 10px;
   font-weight: 500;

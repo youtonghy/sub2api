@@ -176,6 +176,8 @@
   font-size: var(--text-xs);
 }
 
+.accountCount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 .chip[data-tone='success'] { background: color-mix(in oklab, var(--success) 10%, var(--surface)); color: var(--success); }
 .chip[data-tone='danger'] { background: color-mix(in oklab, var(--danger) 10%, var(--surface)); color: var(--danger); }
 

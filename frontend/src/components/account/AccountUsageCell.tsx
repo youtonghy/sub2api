@@ -1285,6 +1285,7 @@ export default function AccountUsageCell({
 
   const renderAntigravity = () => (
     <>
+      {todayStatsRow}
       {/* 账户类型徽章 */}
       {antigravityTierLabel ? (
         <div className={styles.tagRow}>
@@ -1371,6 +1372,7 @@ export default function AccountUsageCell({
             <UsageProgressBar
               label={t('admin.accounts.usageWindow.gemini3Pro')}
               utilization={antigravity3ProUsageFromAPI.utilization}
+              precisePercent
               resetsAt={antigravity3ProUsageFromAPI.resetTime}
               color="indigo"
             />
@@ -1380,6 +1382,7 @@ export default function AccountUsageCell({
             <UsageProgressBar
               label={t('admin.accounts.usageWindow.gemini3Flash')}
               utilization={antigravity3FlashUsageFromAPI.utilization}
+              precisePercent
               resetsAt={antigravity3FlashUsageFromAPI.resetTime}
               color="emerald"
             />
@@ -1389,6 +1392,7 @@ export default function AccountUsageCell({
             <UsageProgressBar
               label={t('admin.accounts.usageWindow.gemini3Image')}
               utilization={antigravity3ImageUsageFromAPI.utilization}
+              precisePercent
               resetsAt={antigravity3ImageUsageFromAPI.resetTime}
               color="purple"
             />
@@ -1398,6 +1402,7 @@ export default function AccountUsageCell({
             <UsageProgressBar
               label={t('admin.accounts.usageWindow.claude')}
               utilization={antigravityClaudeUsageFromAPI.utilization}
+              precisePercent
               resetsAt={antigravityClaudeUsageFromAPI.resetTime}
               color="amber"
             />

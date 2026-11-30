@@ -1010,6 +1010,7 @@ export default function RiskControlView() {
 
   function resultLabel(row: ContentModerationLog): string {
     if (row.action === 'cyber_policy') return t('admin.riskControl.action.cyberPolicy')
+    if (row.action === 'image_safety') return t('admin.riskControl.action.imageSafety')
     if (row.action === 'keyword_block') return t('admin.riskControl.action.keywordBlock')
     if (row.action === 'block') return t('admin.riskControl.action.block')
     if (row.action === 'error' || row.error) return t('admin.riskControl.action.error')
@@ -1019,6 +1020,8 @@ export default function RiskControlView() {
 
   function resultTone(row: ContentModerationLog): BadgeTone {
     if (row.action === 'block' || row.action === 'keyword_block' || row.action === 'cyber_policy') return 'danger'
+    // image_safety stores the upstream rejection in `error`; it is a log-only hit, not an audit failure.
+    if (row.action === 'image_safety') return 'danger'
     if (row.action === 'error' || row.error) return 'warning'
     if (row.flagged) return 'danger'
     return 'success'
@@ -2366,7 +2369,7 @@ export default function RiskControlView() {
                     <span> · {t('admin.riskControl.skippedImages', { count: inputDetailRow.engine_meta.skipped_images })}</span>
                   ) : null}
                 </>
-              ) : ['cyber_policy', 'keyword_block', 'hash_block'].includes(inputDetailRow.action) ? (
+              ) : ['cyber_policy', 'image_safety', 'keyword_block', 'hash_block'].includes(inputDetailRow.action) ? (
                 '-'
               ) : (
                 t('admin.riskControl.legacyAuditSource')

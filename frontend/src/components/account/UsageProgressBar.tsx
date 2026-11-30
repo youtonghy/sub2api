@@ -25,8 +25,10 @@ export interface UsageProgressBarProps {
   estimatedTotalCost?: number | null
   showNowWhenIdle?: boolean
   remainingCapacity?: boolean
-  /** fixed: 定宽居中徽章（账号页纵向对齐）；auto: 限宽截断左对齐（监控页组合标签） */
+  /** fixed: 最小宽度居中徽章；auto: 限宽截断左对齐（监控页组合标签） */
   labelWidth?: 'fixed' | 'auto'
+  /** 0–100 之间的利用率保留两位小数（Antigravity 配额常低于 1%） */
+  precisePercent?: boolean
   /** Vue 版透传到根节点的属性 */
   title?: string
   className?: string
@@ -84,6 +86,7 @@ export default function UsageProgressBar({
   showNowWhenIdle,
   remainingCapacity,
   labelWidth = 'fixed',
+  precisePercent = false,
   title,
   className,
   'data-testid': dataTestId,
@@ -99,7 +102,15 @@ export default function UsageProgressBar({
 
   // Display percentage (cap at 999% for readability)
   const percent = Math.round(remainingCapacity ? Math.min(Math.max(utilization, 0), 100) : utilization)
-  const displayPercent = utilizationUnknown ? '—' : percent > 999 ? '>999%' : `${percent}%`
+  const displayPercent = utilizationUnknown
+    ? '—'
+    : precisePercent && utilization > 0 && utilization < 100
+      ? utilization < 0.01
+        ? '<0.01%'
+        : `${utilization.toFixed(2)}%`
+      : percent > 999
+        ? '>999%'
+        : `${percent}%`
 
   const shouldShowResetTime = utilizationUnknown
     ? false
@@ -165,7 +176,7 @@ export default function UsageProgressBar({
 
       {/* Progress bar row */}
       <div className={styles.row}>
-        {/* Label badge (label-width: fixed = 定宽居中, auto = 限宽截断左对齐) */}
+        {/* Label badge: minimum width for compact labels, or capped/truncated auto mode. */}
         <span className={styles.label} data-color={color} data-label-width={labelWidth} data-testid="usage-bar-label">
           {label}
         </span>

@@ -29,6 +29,7 @@ import {
   imageUnitPrice,
   isImageUsage
 } from '@/utils/billingMode'
+import { getTooltipPosition } from '@/utils/floatingPanel'
 import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
 import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
 import {
@@ -138,8 +139,25 @@ export interface UsageTableProps {
 
 interface TooltipState {
   row: AdminUsageLog
-  x: number
-  y: number
+  anchor: DOMRect
+}
+
+// 浮层默认放在图标右侧，放不下时翻到左侧或贴视口边缘（见 getTooltipPosition）。
+// 作为 ref 回调在提交阶段执行：先放到左上角测量，宽度不受右侧剩余空间挤压。
+const placeTooltip = (anchor: DOMRect) => (el: HTMLDivElement | null) => {
+  if (!el) return
+  el.style.left = '0px'
+  el.style.top = '0px'
+  const { width, height } = el.getBoundingClientRect()
+  const { left, top } = getTooltipPosition(
+    anchor,
+    { width, height },
+    document.documentElement.clientWidth || window.innerWidth,
+    window.innerHeight,
+    'right'
+  )
+  el.style.left = `${left}px`
+  el.style.top = `${top}px`
 }
 
 export default function UsageTable({
@@ -227,10 +245,10 @@ export default function UsageTable({
     return 'warning'
   }
 
-  const tooltipAnchor = (target: HTMLElement, row: AdminUsageLog): TooltipState => {
-    const rect = target.getBoundingClientRect()
-    return { row, x: rect.right + 8, y: rect.top + rect.height / 2 }
-  }
+  const tooltipAnchor = (target: HTMLElement, row: AdminUsageLog): TooltipState => ({
+    row,
+    anchor: target.getBoundingClientRect()
+  })
 
   const tooltipTriggerProps = (
     row: AdminUsageLog,
@@ -293,6 +311,12 @@ export default function UsageTable({
         <span className={styles.userId}>#{row.user_id}</span>
       </div>
     ),
+    username: ({ row }) =>
+      row.user?.username?.trim() ? (
+        <span className={styles.cellText}>{row.user.username.trim()}</span>
+      ) : (
+        <span className={styles.cellMuted}>-</span>
+      ),
     api_key: ({ row }) => <span className={styles.cellText}>{row.api_key?.name || '-'}</span>,
     account: ({ row }) => <span className={styles.cellText}>{row.account?.name || '-'}</span>,
     model: ({ row }) => (
@@ -316,6 +340,14 @@ export default function UsageTable({
             <div className={styles.secondary}>
               <span className={styles.arrow}>↳</span>
               {row.upstream_model}
+            </div>
+          </div>
+        ) : row.response_model && row.response_model !== row.model ? (
+          <div className={styles.stack}>
+            <div className={styles.primary}>{row.model}</div>
+            <div className={styles.secondary} title={t('usage.responseModel')}>
+              <span className={styles.arrow}>↳</span>
+              {row.response_model}
             </div>
           </div>
         ) : (
@@ -553,7 +585,7 @@ export default function UsageTable({
   const renderTokenTooltip = (state: TooltipState) => {
     const d = state.row
     return (
-      <div className={styles.tooltip} style={{ left: state.x, top: state.y }} role="tooltip" data-testid="usage-token-tooltip">
+      <div className={styles.tooltip} ref={placeTooltip(state.anchor)} role="tooltip" data-testid="usage-token-tooltip">
         <div className={styles.tooltipBody}>
           <div className={styles.tooltipSection}>
             <div className={styles.tooltipSection}>
@@ -656,7 +688,7 @@ export default function UsageTable({
     const d = state.row
     const tokenBilling = !isImageUsage(d) && (!d.billing_mode || d.billing_mode === BILLING_MODE_TOKEN)
     return (
-      <div className={styles.tooltip} style={{ left: state.x, top: state.y }} role="tooltip" data-testid="usage-cost-tooltip">
+      <div className={styles.tooltip} ref={placeTooltip(state.anchor)} role="tooltip" data-testid="usage-cost-tooltip">
         <div className={styles.tooltipBody}>
           <div className={styles.tooltipSection}>
             {/* Cost Breakdown */}

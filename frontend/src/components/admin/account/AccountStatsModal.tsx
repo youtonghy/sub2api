@@ -2,6 +2,7 @@
  * 账号近 30 天用量统计弹窗，对应 Vue 版 AccountStatsModal.vue。
  * 打开时请求 adminAPI.accounts.getStats(id, 30)，关闭时清空。
  * 与 Vue 版的差异：Vue 版的双 Y 轴趋势图拆为两张共用横轴的图——费用（账号计费、用户计费）与请求数；
+ * 运维监控开启时请求数图多一条上游错误线，今日概览与性能面板多一行上游错误数。
  * KPI 使用 Arc metric-card，数值格式与 Vue 版 formatCost / formatNumber / formatTokens 完全一致。
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -74,13 +75,20 @@ const toMetric = (text: string) => {
   return { value: Number(numeric), decimals: dot === -1 ? 0 : numeric.length - dot - 1, suffix: match[2] }
 }
 
-function DetailPanel({ title, rows }: { title: string; rows: Array<{ label: string; value: string; tone?: 'accent' }> }) {
+interface DetailRow {
+  label: string
+  value: string
+  tone?: 'accent' | 'danger'
+  testId?: string
+}
+
+function DetailPanel({ title, rows }: { title: string; rows: DetailRow[] }) {
   return (
     <section className={styles.panel}>
       <h3 className={styles.panelTitle}>{title}</h3>
       <dl className={styles.rows}>
         {rows.map((row) => (
-          <div key={row.label} className={styles.row}>
+          <div key={row.label} className={styles.row} data-testid={row.testId}>
             <dt>{row.label}</dt>
             <dd data-tone={row.tone}>{row.value}</dd>
           </div>
@@ -128,6 +136,7 @@ export default function AccountStatsModal({ show, account, onClose }: AccountSta
   const accountBilledLabel = `${t('usage.accountBilled')} (USD)`
   const userBilledLabel = `${t('usage.userBilled')} (USD)`
   const requestsLabel = t('admin.accounts.stats.requests')
+  const upstreamErrorsLabel = t('admin.accounts.stats.upstreamErrors')
 
   const trend = useMemo(() => {
     if (!stats?.history?.length) return null
@@ -135,7 +144,12 @@ export default function AccountStatsModal({ show, account, onClose }: AccountSta
       key: `${index}-${h.label}`,
       label: h.label,
       axisLabel: h.label,
-      values: { actual_cost: h.actual_cost, user_cost: h.user_cost, requests: h.requests }
+      values: {
+        actual_cost: h.actual_cost,
+        user_cost: h.user_cost,
+        requests: h.requests,
+        upstream_errors: h.upstream_errors ?? 0
+      }
     }))
     return data
   }, [stats])
@@ -144,9 +158,15 @@ export default function AccountStatsModal({ show, account, onClose }: AccountSta
     { key: 'actual_cost', label: accountBilledLabel, area: true },
     { key: 'user_cost', label: userBilledLabel, dashed: true, area: false }
   ]
-  const requestSeries: LineChartSeries[] = [{ key: 'requests', label: requestsLabel, area: false }]
-
   const summary = stats?.summary
+  // 运维监控关闭时后端不下发 upstream_errors，此时不画这条线。
+  const hasUpstreamErrors = summary?.total_upstream_errors != null
+  const requestSeries: LineChartSeries[] = [
+    { key: 'requests', label: requestsLabel, area: false },
+    ...(hasUpstreamErrors
+      ? [{ key: 'upstream_errors', label: upstreamErrorsLabel, color: 'var(--danger)', area: false }]
+      : [])
+  ]
   const money = (value: number | undefined) => `$${formatCost(value || 0)}`
 
   return (
@@ -215,7 +235,17 @@ export default function AccountStatsModal({ show, account, onClose }: AccountSta
                   { label: t('usage.accountBilled'), value: money(summary.today?.cost) },
                   { label: t('usage.userBilled'), value: money(summary.today?.user_cost) },
                   { label: t('admin.accounts.stats.requests'), value: formatNumber(summary.today?.requests || 0) },
-                  { label: t('admin.accounts.stats.tokens'), value: formatTokens(summary.today?.tokens || 0) }
+                  { label: t('admin.accounts.stats.tokens'), value: formatTokens(summary.today?.tokens || 0) },
+                  ...(summary.today_upstream_errors != null
+                    ? [
+                        {
+                          label: upstreamErrorsLabel,
+                          value: formatNumber(summary.today_upstream_errors),
+                          tone: summary.today_upstream_errors > 0 ? ('danger' as const) : undefined,
+                          testId: 'today-upstream-errors'
+                        }
+                      ]
+                    : [])
                 ]}
               />
               <DetailPanel
@@ -255,7 +285,16 @@ export default function AccountStatsModal({ show, account, onClose }: AccountSta
                 title={t('admin.accounts.stats.performance')}
                 rows={[
                   { label: t('admin.accounts.stats.avgResponseTime'), value: formatDuration(summary.avg_duration_ms) },
-                  { label: t('admin.accounts.stats.daysActive'), value: `${summary.actual_days_used} / ${summary.days}` }
+                  { label: t('admin.accounts.stats.daysActive'), value: `${summary.actual_days_used} / ${summary.days}` },
+                  ...(summary.total_upstream_errors != null
+                    ? [
+                        {
+                          label: t('admin.accounts.stats.totalUpstreamErrors'),
+                          value: formatNumber(summary.total_upstream_errors),
+                          testId: 'total-upstream-errors'
+                        }
+                      ]
+                    : [])
                 ]}
               />
               <DetailPanel
@@ -289,7 +328,7 @@ export default function AccountStatsModal({ show, account, onClose }: AccountSta
                     height={140}
                     formatValue={(value) => formatNumber(value)}
                     formatTick={(value) => formatNumber(Number(value))}
-                    legend={false}
+                    legend={hasUpstreamErrors}
                     emptyLabel={t('admin.dashboard.noDataAvailable')}
                   />
                 </div>

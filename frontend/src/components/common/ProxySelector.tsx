@@ -204,8 +204,6 @@ export default function ProxySelector({ value, onChange, proxies, disabled = fal
                   <div className={styles.optionMain}>
                     <div className={styles.optionTitle}>
                       <span className={styles.optionName}>{proxy.name}</span>
-                      {/* Account count badge */}
-                      {proxy.account_count !== undefined && <span className={styles.chip}>{proxy.account_count}</span>}
                       {/* Test result badges */}
                       {result && (result.success ? (
                         <span className={styles.chip} data-tone="success">
@@ -220,6 +218,17 @@ export default function ProxySelector({ value, onChange, proxies, disabled = fal
                       {proxy.protocol}://{proxy.host}:{proxy.port}
                     </div>
                   </div>
+
+                  {/* Account count: accounts currently bound to this proxy */}
+                  {proxy.account_count !== undefined && (
+                    <span
+                      className={`${styles.chip} ${styles.accountCount}`}
+                      title={t('admin.proxies.selectorAccountCountTitle')}
+                      data-test="proxy-account-count"
+                    >
+                      {t('admin.proxies.selectorAccountCount', proxy.account_count)}
+                    </span>
+                  )}
 
                   {/* Individual test button */}
                   <button

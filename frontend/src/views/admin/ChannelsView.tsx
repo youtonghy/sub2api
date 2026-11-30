@@ -256,6 +256,7 @@ export default function ChannelsView() {
       description: channel.description || '',
       status: channel.status,
       restrict_models: channel.restrict_models || false,
+      expose_response_model: channel.features_config?.expose_response_model === true,
       billing_model_source: channel.billing_model_source || 'channel_mapped',
       platforms,
       apply_pricing_to_account_stats: channel.apply_pricing_to_account_stats || false

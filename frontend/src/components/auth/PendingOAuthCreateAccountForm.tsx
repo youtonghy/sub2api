@@ -31,7 +31,6 @@ export interface PendingOAuthCreateAccountFormProps {
 
 interface CaptchaSettings {
   invitationCodeEnabled: boolean
-  emailVerifyEnabled: boolean
   turnstileEnabled: boolean
   turnstileSiteKey: string
   tencentCaptchaEnabled: boolean
@@ -45,7 +44,6 @@ interface CaptchaSettings {
 
 const DEFAULT_SETTINGS: CaptchaSettings = {
   invitationCodeEnabled: false,
-  emailVerifyEnabled: true,
   turnstileEnabled: false,
   turnstileSiteKey: '',
   tencentCaptchaEnabled: false,
@@ -96,7 +94,6 @@ export default function PendingOAuthCreateAccountForm({
 
   const {
     invitationCodeEnabled,
-    emailVerifyEnabled,
     turnstileEnabled,
     turnstileSiteKey,
     tencentCaptchaEnabled,
@@ -268,7 +265,7 @@ export default function PendingOAuthCreateAccountForm({
     onSubmit({
       email: trimmedEmail,
       password,
-      verifyCode: emailVerifyEnabled ? verifyCode.trim() : '',
+      verifyCode: verifyCode.trim(),
       ...((turnstileEnabled || aliyunCaptchaEnabled) && token
         ? { turnstileToken: token }
         : {}),
@@ -297,7 +294,6 @@ export default function PendingOAuthCreateAccountForm({
         if (disposed.current) return
         setSettings({
           invitationCodeEnabled: publicSettings.invitation_code_enabled === true,
-          emailVerifyEnabled: publicSettings.email_verify_enabled !== false,
           turnstileEnabled: publicSettings.turnstile_enabled === true,
           turnstileSiteKey: publicSettings.turnstile_site_key || '',
           tencentCaptchaEnabled: publicSettings.tencent_captcha_enabled === true,
@@ -368,37 +364,40 @@ export default function PendingOAuthCreateAccountForm({
           onError={onTurnstileError}
         />
       )}
-      {emailVerifyEnabled && (
-        <div className={styles.codeBlock}>
-          <div data-testid={`${testIdPrefix}-create-account-verify-code`}>
-            <OtpInput
-              label={t('auth.verificationCode')}
-              value={verifyCode}
-              onChange={setVerifyCode}
-              disabled={isSubmitting}
-              description={sendCodeSuccess ? undefined : t('auth.verificationCodeHint')}
-            />
-          </div>
-          <div className={styles.codeActions}>
-            {sendCodeSuccess && <p className={styles.success}>{t('auth.codeSentSuccess')}</p>}
-            <Button
-              data-testid={`${testIdPrefix}-create-account-send-code`}
-              type="button"
-              variant="secondary"
-              size="sm"
-              loading={isSendingCode}
-              disabled={sendCodeDisabled && !isSendingCode}
-              onClick={() => void handleSendCode()}
-            >
-              {isSendingCode
-                ? t('auth.sendingCode')
-                : countdown > 0
-                  ? t('auth.resendCountdown', { countdown })
-                  : t('auth.sendCode')}
-            </Button>
-          </div>
+      {/*
+        第三方首登建号时后端无条件校验本地邮箱验证码（VerifyOAuthEmailCode 有意独立于
+        全局 email_verify_enabled 开关，防止把他人邮箱绑进新账号），发码端点同样不看该开关。
+        因此这里不能按全局开关隐藏发码入口，否则关闭邮箱验证后用户无法完成建号。
+      */}
+      <div className={styles.codeBlock}>
+        <div data-testid={`${testIdPrefix}-create-account-verify-code`}>
+          <OtpInput
+            label={t('auth.verificationCode')}
+            value={verifyCode}
+            onChange={setVerifyCode}
+            disabled={isSubmitting}
+            description={sendCodeSuccess ? undefined : t('auth.verificationCodeHint')}
+          />
         </div>
-      )}
+        <div className={styles.codeActions}>
+          {sendCodeSuccess && <p className={styles.success}>{t('auth.codeSentSuccess')}</p>}
+          <Button
+            data-testid={`${testIdPrefix}-create-account-send-code`}
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={isSendingCode}
+            disabled={sendCodeDisabled && !isSendingCode}
+            onClick={() => void handleSendCode()}
+          >
+            {isSendingCode
+              ? t('auth.sendingCode')
+              : countdown > 0
+                ? t('auth.resendCountdown', { countdown })
+                : t('auth.sendCode')}
+          </Button>
+        </div>
+      </div>
       {invitationCodeEnabled && (
         <Input
           label={t('auth.invitationCodeLabel')}

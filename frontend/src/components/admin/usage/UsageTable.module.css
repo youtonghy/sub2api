@@ -319,7 +319,6 @@
 .tooltip {
   position: fixed;
   z-index: 9999;
-  transform: translateY(-50%);
   pointer-events: none;
 }
 

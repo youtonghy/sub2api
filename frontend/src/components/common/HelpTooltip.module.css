@@ -2,7 +2,7 @@
 .icon { color: var(--text-muted); cursor: help; transition: color var(--duration-fast) var(--ease-standard); }
 @media (hover: hover) and (pointer: fine) { .icon:hover { color: var(--foreground); } }
 
-/* 与 Arc tooltip 相同的配色与圆角；向上偏移到触发图标上方并水平居中 */
+/* 与 Arc tooltip 相同的配色与圆角；坐标由 getTooltipPosition 算出，保证留在视口内 */
 .tooltip {
   position: fixed;
   z-index: 99999;
@@ -19,12 +19,12 @@
   white-space: normal;
   /* 模态对话框会禁用 body 的指针事件，提示框挂在 body 上仍需可交互 */
   pointer-events: auto;
-  transform: translate(-50%, -100%);
   animation: tooltip-in var(--duration-fast) var(--ease-enter) both;
 }
 .tooltip[data-trigger="click"] { padding-right: var(--space-8); }
 /* 透明延伸区覆盖提示框与触发图标之间的空隙，让指针能连续移入提示框 */
 .tooltip::before { position: absolute; top: 100%; right: 0; left: 0; height: var(--space-3); content: ""; }
+.tooltip[data-side="bottom"]::before { top: auto; bottom: 100%; }
 
 .close {
   position: absolute;
@@ -43,7 +43,7 @@
 }
 @media (hover: hover) and (pointer: fine) { .close:hover { opacity: 1; } }
 
-@keyframes tooltip-in { from { opacity: 0; transform: translate(-50%, calc(-100% + 3px)); } }
+@keyframes tooltip-in { from { opacity: 0; transform: translateY(3px); } }
 @media (prefers-reduced-motion: reduce) {
   .icon { transition: none; }
   .tooltip { animation: none; }

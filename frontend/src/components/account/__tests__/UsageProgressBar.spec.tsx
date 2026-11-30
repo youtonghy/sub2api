@@ -167,3 +167,24 @@ describe('UsageProgressBar', () => {
     expect(bar).toHaveAttribute('aria-valuetext', '120%')
   })
 })
+
+describe('UsageProgressBar precisePercent', () => {
+  afterEach(() => cleanup())
+
+  it('keeps two decimals for small Antigravity utilizations', () => {
+    render(<UsageProgressBar label="G3P" utilization={0.4567} precisePercent color="indigo" />)
+    expect(percent().textContent).toBe('0.46%')
+  })
+
+  it('shows <0.01% for tiny non-zero utilizations', () => {
+    render(<UsageProgressBar label="G3P" utilization={0.001} precisePercent color="indigo" />)
+    expect(percent().textContent).toBe('<0.01%')
+  })
+
+  it('rounds 0% and 100% like the default mode', () => {
+    const { rerender } = render(<UsageProgressBar label="G3P" utilization={0} precisePercent color="indigo" />)
+    expect(percent().textContent).toBe('0%')
+    rerender(<UsageProgressBar label="G3P" utilization={100} precisePercent color="indigo" />)
+    expect(percent().textContent).toBe('100%')
+  })
+})

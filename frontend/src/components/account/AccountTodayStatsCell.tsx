@@ -1,5 +1,5 @@
 /**
- * 账号今日统计单元格，对应 Vue 版 AccountTodayStatsCell.vue：请求数、Token、账号计费、用户计费。
+ * 账号今日统计单元格，对应 Vue 版 AccountTodayStatsCell.vue：请求数、Token、账号计费、用户计费、上游错误数。
  */
 import { useI18n } from '@/i18n/useI18n'
 import type { WindowStats } from '@/types'
@@ -69,6 +69,15 @@ export default function AccountTodayStatsCell({ stats = null, loading = false, e
         <div className={styles.row}>
           <span className={styles.label}>{t('usage.userBilled')}:</span>
           <span className={styles.value}>{formatCurrency(stats.user_cost)}</span>
+        </div>
+      ) : null}
+      {/* Upstream errors (absent when ops monitoring is disabled) */}
+      {stats.upstream_errors != null ? (
+        <div className={styles.row} data-testid="today-upstream-errors">
+          <span className={styles.label}>{t('admin.accounts.stats.upstreamErrors')}:</span>
+          <span className={`${styles.value} ${stats.upstream_errors > 0 ? styles.errorCount : ''}`.trim()}>
+            {formatNumber(stats.upstream_errors)}
+          </span>
         </div>
       ) : null}
     </div>

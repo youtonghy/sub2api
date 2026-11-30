@@ -676,6 +676,33 @@ export default function AccountsView() {
   const [showExportDataDialog, setShowExportDataDialog] = useState(false)
   const [includeProxyOnExport, setIncludeProxyOnExport] = useState(true)
   const [showBulkEdit, setShowBulkEdit] = useState(false)
+
+  // Proxy account counts change whenever accounts are created, deleted, imported
+  // or rebound, so reload them each time a proxy-picking dialog opens. Only a
+  // response newer than the last applied one is used, so a slow older response
+  // never overwrites fresher counts, while a failed newer request does not
+  // discard an older success; a failed refresh keeps the previous list.
+  const proxiesLoadSeq = useRef(0)
+  const proxiesAppliedSeq = useRef(0)
+  const loadProxies = useCallback(async (): Promise<void> => {
+    const seq = ++proxiesLoadSeq.current
+    try {
+      const list: AccountProxy[] = await adminAPI.proxies.getAllWithCount()
+      if (seq > proxiesAppliedSeq.current) {
+        proxiesAppliedSeq.current = seq
+        setProxies(list)
+      }
+    } catch (error: unknown) {
+      console.error('Failed to load proxies:', error)
+    }
+  }, [])
+  const proxyDialogsWereOpen = useRef([false, false, false])
+  useEffect(() => {
+    const open = [showCreate, showEdit, showBulkEdit]
+    const opened = open.some((isOpen, i) => isOpen && !proxyDialogsWereOpen.current[i])
+    proxyDialogsWereOpen.current = open
+    if (opened) void loadProxies()
+  }, [showCreate, showEdit, showBulkEdit, loadProxies])
   const [bulkEditTarget, setBulkEditTarget] = useState<AccountBulkEditTarget | null>(null)
   const [showTempUnsched, setShowTempUnsched] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
@@ -1283,6 +1310,13 @@ export default function AccountsView() {
     reload().catch(() => {
       // useTableLoader 已记录加载错误
     })
+  }
+
+  // Batch creation can partially succeed and keep the dialog open for the
+  // remaining items, so refresh counts on every successful creation too.
+  const handleAccountsCreated = () => {
+    reloadQuietly()
+    void loadProxies()
   }
 
   const buildUpstreamBillingRateFilters = () => {
@@ -2409,13 +2443,8 @@ export default function AccountsView() {
     // 代理与分组各自独立加载：代理服务故障不应连带清空分组筛选选项，
     // 反之亦然（两者是账号表不同维度的筛选项）。
     void (async () => {
-      const [proxiesResult, groupsResult] = await Promise.allSettled([adminAPI.proxies.getAll(), adminAPI.groups.getAll()])
+      const [, groupsResult] = await Promise.allSettled([loadProxies(), adminAPI.groups.getAll()])
       if (cancelled) return
-      if (proxiesResult.status === 'fulfilled') {
-        setProxies(proxiesResult.value)
-      } else {
-        console.error('Failed to load proxies:', proxiesResult.reason)
-      }
       if (groupsResult.status === 'fulfilled') {
         setGroups(groupsResult.value)
       } else {
@@ -2441,7 +2470,7 @@ export default function AccountsView() {
       }
       pendingIds.clear()
     }
-  }, [])
+  }, [loadProxies])
 
   // ==================== 列 ====================
 
@@ -3123,7 +3152,7 @@ export default function AccountsView() {
         proxies={proxies}
         groups={groups}
         onClose={() => setShowCreate(false)}
-        onCreated={reloadQuietly}
+        onCreated={handleAccountsCreated}
       />
       <EditAccountModal
         show={showEdit}

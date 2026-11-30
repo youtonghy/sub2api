@@ -234,12 +234,19 @@ export default function OpsErrorDetailModal({ show, errorId, errorType, backToLi
         <dl className={styles.summary}>
           {field(t('admin.ops.errorDetail.requestId'), requestId || '—', true)}
           {field(t('admin.ops.errorDetail.time'), formatDateTime(detail.created_at))}
-          {field(
-            upstream ? t('admin.ops.errorDetail.account') : t('admin.ops.errorDetail.user'),
-            upstream
-              ? detail.account_name || (detail.account_id != null ? String(detail.account_id) : '—')
-              : detail.user_email || (detail.user_id != null ? String(detail.user_id) : '—')
-          )}
+          {/* 请求错误列表里的上游类错误同时显示请求方；上游错误视图只显示账号 */}
+          {!upstream || (errorType !== 'upstream' && (detail.user_email || detail.user_id != null))
+            ? field(
+                t('admin.ops.errorDetail.user'),
+                detail.user_email || (detail.user_id != null ? String(detail.user_id) : '—')
+              )
+            : null}
+          {upstream
+            ? field(
+                t('admin.ops.errorDetail.account'),
+                detail.account_name || (detail.account_id != null ? String(detail.account_id) : '—')
+              )
+            : null}
           {field(t('admin.ops.errorDetail.platform'), detail.platform || '—')}
           {field(t('admin.ops.errorDetail.group'), detail.group_name || (detail.group_id != null ? String(detail.group_id) : '—'))}
           {field(
