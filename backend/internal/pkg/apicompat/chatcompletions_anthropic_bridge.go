@@ -59,6 +59,7 @@ func AnthropicToChatCompletionsRequestWithMinOutputTokens(req *AnthropicRequest,
 		Model:    req.Model,
 		Messages: messages,
 		Stream:   req.Stream,
+		Stop:     chatStopRaw(req.StopSeqs),
 	}
 
 	// Sampling params: reasoning models (gpt-5.x) reject temperature/top_p.

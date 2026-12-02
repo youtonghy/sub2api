@@ -228,6 +228,10 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 		apicompat.IncludeWebSearchSources(responsesReq)
 	}
 
+	// Native Responses has no stop field; stop_sequences only ride the
+	// conversion pivot toward Chat/Anthropic upstreams.
+	responsesReq.Stop = nil
+
 	// 4. Marshal Responses request body, then apply the ChatGPT/Codex transform.
 	responsesBody, err := json.Marshal(responsesReq)
 	if err != nil {

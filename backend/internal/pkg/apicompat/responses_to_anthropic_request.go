@@ -30,6 +30,7 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 		Temperature: req.Temperature,
 		TopP:        req.TopP,
 		Stream:      req.Stream,
+		StopSeqs:    anthropicStopSequences(stopRawToSequences(req.Stop)),
 	}
 
 	if len(system) > 0 {

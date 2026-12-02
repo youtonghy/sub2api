@@ -275,6 +275,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		}
 		responsesReq.Model = upstreamModel
 		normalizeResponsesRequestServiceTier(responsesReq)
+		// stop only rides the Responses pivot toward Chat/Anthropic upstreams;
+		// native Responses rejects it.
+		responsesReq.Stop = nil
 		responsesBody, err = json.Marshal(responsesReq)
 		if err != nil {
 			return nil, fmt.Errorf("marshal responses request: %w", err)

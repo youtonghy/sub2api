@@ -51,6 +51,7 @@ func AnthropicToResponsesWithOptions(req *AnthropicRequest, options AnthropicToR
 		Input:   inputJSON,
 		Stream:  req.Stream,
 		Include: []string{"reasoning.encrypted_content"},
+		Stop:    stopSequencesToRaw(req.StopSeqs),
 	}
 
 	// Reasoning models (gpt-5.x) served via the Responses API do not accept

@@ -555,6 +555,8 @@ func (s *OpenAIGatewayService) forwardGrokChatCompletionsViaResponses(
 	// protocol. Keep the bridge request as close as possible to native Grok.
 	responsesReq.Include = nil
 	responsesReq.Store = nil
+	// Native Responses has no stop field; it only rides the conversion pivot.
+	responsesReq.Stop = nil
 
 	responsesBody, err := json.Marshal(responsesReq)
 	if err != nil {
