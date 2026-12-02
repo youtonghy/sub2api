@@ -157,6 +157,43 @@ names such as `gpt-*`, `claude-*`, `gemini-*`, and `grok-*`. Explicit routes are
 recommended for bundled plan aliases because they make endpoint, provider, and
 upstream model attribution reviewable in the admin UI.
 
+## Protocol compatibility
+
+Clients can call any of the three text endpoints regardless of which protocol
+the resolved upstream account speaks. The gateway converts the request to the
+account's native format and converts the reply (streaming and non-streaming)
+back to the client's format.
+
+| Client endpoint | OpenAI-family accounts | Anthropic | Antigravity | Gemini |
+| --- | --- | --- | --- | --- |
+| `/v1/chat/completions` | yes | yes | yes | yes |
+| `/v1/messages` | yes (see below) | yes | yes | yes |
+| `/v1/responses` | yes | yes | yes | yes |
+
+- OpenAI-family accounts (`openai`, `grok`, `kimi`, `zhipu`, `deepseek`,
+  `minimax`, ...) pick the upstream protocol per account through the
+  credential `api_protocol` (`responses`, `chat_completions`, `anthropic`,
+  `adaptive`).
+- `/v1/messages` resolved to an `openai` target is gated by the group's
+  `allow_messages_dispatch` switch (default off, returns 403). Grok and the CN
+  providers do not need the switch.
+- Model choice still decides the platform: one request goes to one concrete
+  platform's pool (see Route Registry). Conversion does not balance a model
+  across platforms.
+
+Known lossy conversions:
+
+- `cache_control` breakpoints are not carried across protocols.
+- Structured output (`response_format` / `text.format`) maps between Chat,
+  Responses and Gemini, but not to Anthropic upstreams.
+- Stop sequences are carried; whitespace-only sequences are dropped for
+  Anthropic-shaped upstreams, Chat upstreams receive at most 4, and Antigravity
+  uses its own fixed stop sequences.
+- Stateful Responses features (`previous_response_id`, `store`) are not
+  supported on Anthropic, Antigravity or Gemini accounts.
+- Audio input is not converted; `/v1/responses/compact`, `input_tokens` and the
+  Responses WebSocket remain OpenAI-family only.
+
 ## Pricing and quotas
 
 Group-level media prices (image `1K/2K/4K`, video `480p/720p/1080p`, audio

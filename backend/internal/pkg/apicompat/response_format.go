@@ -95,3 +95,9 @@ func rawJSONString(value string) json.RawMessage {
 	data, _ := json.Marshal(value)
 	return data
 }
+
+// ResponsesTextFormatToChatResponseFormat converts a Responses text.format
+// value into the equivalent Chat Completions response_format value.
+func ResponsesTextFormatToChatResponseFormat(raw json.RawMessage) json.RawMessage {
+	return responsesTextFormatToChatResponseFormat(raw)
+}
