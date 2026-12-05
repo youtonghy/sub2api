@@ -184,6 +184,7 @@ export default function UsageView() {
   const abortController = useRef<AbortController | null>(null)
   const chartReqSeq = useRef(0)
   const statsReqSeq = useRef(0)
+  const errorReqSeq = useRef(0)
   const modelStatsReqSeq = useRef(0)
 
   const [startDate, setStartDateState] = useState(initial.start)
@@ -375,6 +376,7 @@ export default function UsageView() {
 
   const loadStats = async () => {
     const seq = ++statsReqSeq.current
+    setUsageStats(null)
     setEndpointStatsLoading(true)
     try {
       const stats = await usageAPI.getStats(normalizedFilters())
@@ -451,6 +453,7 @@ export default function UsageView() {
   }
 
   const loadErrors = async () => {
+    const seq = ++errorReqSeq.current
     setErrorLoading(true)
     try {
       const q = errorQueryRef.current
@@ -467,13 +470,17 @@ export default function UsageView() {
         sort_by: q.sortBy,
         sort_order: q.sortOrder
       })
+      if (seq !== errorReqSeq.current) return
       setErrorRows(resp.items)
       setErrorTotal(resp.total)
     } catch (error) {
+      if (seq !== errorReqSeq.current) return
+      setErrorRows([])
+      setErrorTotal(0)
       console.error('[UsageView] loadErrors failed:', error)
       useAppStore.getState().showError(t('usage.errors.failedToLoad'))
     } finally {
-      setErrorLoading(false)
+      if (seq === errorReqSeq.current) setErrorLoading(false)
     }
   }
 
@@ -482,6 +489,8 @@ export default function UsageView() {
     if (activeTabRef.current === 'errors') {
       void loadErrors()
     } else {
+      ++errorReqSeq.current
+      setErrorLoading(false)
       setErrorRows([])
       setErrorTotal(0)
     }
@@ -744,7 +753,9 @@ export default function UsageView() {
   useEffect(() => {
     void mountRef.current.loadFilterOptions()
     mountRef.current.refreshData()
+    const errorSeq = errorReqSeq
     return () => {
+      ++errorSeq.current
       abortController.current?.abort()
     }
   }, [])
@@ -959,7 +970,13 @@ export default function UsageView() {
 
   return (
     <div className={styles.page}>
-      <UsageStatsCards stats={usageStats} showAccountCost={false} strikeStandardCost />
+      {usageStats ? (
+        <UsageStatsCards stats={usageStats} showAccountCost={false} strikeStandardCost />
+      ) : (
+        <p className={styles.statsUnavailable} role="status">
+          {endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable')}
+        </p>
+      )}
 
       <section className={styles.charts} aria-busy={chartsLoading || modelStatsLoading || endpointStatsLoading || undefined}>
         <div className={styles.chartToolbar}>

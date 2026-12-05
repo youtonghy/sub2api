@@ -320,7 +320,7 @@ export default function ProxiesView() {
     return {
       protocol: q.protocol || undefined,
       status: (q.status || undefined) as ProxyStatusFilter | undefined,
-      search: q.search || undefined,
+      search: q.search.trim() || undefined,
       sort_by: q.sort_by,
       sort_order: q.sort_order
     }
@@ -341,7 +341,7 @@ export default function ProxiesView() {
         {
           protocol: q.protocol || undefined,
           status: (q.status || undefined) as ProxyStatusFilter | undefined,
-          search: q.search || undefined,
+          search: q.search.trim() || undefined,
           sort_by: q.sort_by,
           sort_order: q.sort_order
         },
@@ -803,7 +803,7 @@ export default function ProxiesView() {
     const filters = {
       protocol: q.protocol || undefined,
       status: q.status as ProxyStatusFilter | undefined,
-      search: q.search || undefined,
+      search: q.search.trim() || undefined,
       sort_by: q.sort_by,
       sort_order: q.sort_order
     }

@@ -1,8 +1,10 @@
 /**
  * 用户用量单元格，对应 Vue 版 PlatformUsageBreakdown.vue：今日 / 累计费用，
- * 悬停（或键盘聚焦）时用 Arc tooltip 展示各平台明细。
+ * 悬停（或键盘聚焦）时用 Arc tooltip 展示各平台明细；触屏上 tooltip 不响应点按，
+ * 所以信息按钮可点按展开同一份明细（对应上游移动端修复）。
  */
 import { Info } from 'lucide-react'
+import { useState } from 'react'
 
 import type { PlatformUsage } from '@/api/admin/dashboard'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
@@ -67,6 +69,7 @@ export default function PlatformUsageBreakdown({ today, total, byPlatform }: Pla
   const { t } = useI18n()
   const sortedBreakdown = buildBreakdown(today, total, byPlatform)
   const hasBreakdown = sortedBreakdown.length > 0
+  const [showBreakdown, setShowBreakdown] = useState(false)
 
   const summary = (
     <div
@@ -76,7 +79,24 @@ export default function PlatformUsageBreakdown({ today, total, byPlatform }: Pla
       <div className={styles.row}>
         <span className={styles.label}>{t('admin.users.today')}:</span>
         <span className={styles.value}>${today.toFixed(4)}</span>
-        {hasBreakdown && <Info size={12} strokeWidth={2} className={styles.infoIcon} aria-hidden="true" />}
+        {hasBreakdown && (
+          <button
+            type="button"
+            className={styles.infoButton}
+            aria-label={t('admin.users.platformBreakdown')}
+            aria-expanded={showBreakdown}
+            onClick={(event) => {
+              event.stopPropagation()
+              setShowBreakdown((open) => !open)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setShowBreakdown(false)
+            }}
+            onBlur={() => setShowBreakdown(false)}
+          >
+            <Info size={12} strokeWidth={2} className={styles.infoIcon} aria-hidden="true" />
+          </button>
+        )}
       </div>
       <div className={styles.row}>
         <span className={styles.label}>{t('admin.users.total')}:</span>
@@ -87,33 +107,39 @@ export default function PlatformUsageBreakdown({ today, total, byPlatform }: Pla
 
   if (!hasBreakdown) return summary
 
-  return (
-    <Tooltip
-      side="right"
-      content={
-        <div className={styles.breakdown}>
-          <div className={styles.breakdownHeader}>
-            <span>{t('admin.users.platformBreakdown')}</span>
-            <span className={styles.mono}>
-              {t('admin.users.today')} / {t('admin.users.total')}
-            </span>
-          </div>
-          {sortedBreakdown.map((item) => (
-            <div
-              key={item.platform}
-              className={[styles.breakdownRow, item.isOther ? styles.breakdownOther : undefined].filter(Boolean).join(' ')}
-            >
-              <span>{item.isOther ? t('admin.users.platformOther') : platformLabel(item.platform)}</span>
-              <span className={styles.mono}>
-                ${item.today_actual_cost.toFixed(4)} <span className={styles.separator}>/</span> $
-                {item.total_actual_cost.toFixed(4)}
-              </span>
-            </div>
-          ))}
+  const breakdown = (
+    <div className={styles.breakdown}>
+      <div className={styles.breakdownHeader}>
+        <span>{t('admin.users.platformBreakdown')}</span>
+        <span className={styles.mono}>
+          {t('admin.users.today')} / {t('admin.users.total')}
+        </span>
+      </div>
+      {sortedBreakdown.map((item) => (
+        <div
+          key={item.platform}
+          className={[styles.breakdownRow, item.isOther ? styles.breakdownOther : undefined].filter(Boolean).join(' ')}
+        >
+          <span>{item.isOther ? t('admin.users.platformOther') : platformLabel(item.platform)}</span>
+          <span className={styles.mono}>
+            ${item.today_actual_cost.toFixed(4)} <span className={styles.separator}>/</span> $
+            {item.total_actual_cost.toFixed(4)}
+          </span>
         </div>
-      }
-    >
-      {summary}
-    </Tooltip>
+      ))}
+    </div>
+  )
+
+  return (
+    <div>
+      <Tooltip side="right" content={breakdown}>
+        {summary}
+      </Tooltip>
+      {showBreakdown ? (
+        <div className={styles.inlineBreakdown} role="status">
+          {breakdown}
+        </div>
+      ) : null}
+    </div>
   )
 }

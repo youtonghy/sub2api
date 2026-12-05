@@ -548,7 +548,9 @@ describe('user KeysView column settings', () => {
       const wrapper = await mountView()
 
       expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(false)
-      expect(wrapper.get('[data-test="usage"]').text()).toContain('$0.0000')
+      // 失败时显示不可用占位，而不是把缺失数据伪装成 $0
+      expect(wrapper.get('[data-test="usage"]').text()).not.toContain('$0.0000')
+      expect(wrapper.get('[data-test="usage"]').text()).toContain('—')
       consoleError.mockRestore()
     })
   })

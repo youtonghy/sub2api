@@ -2,6 +2,7 @@
 import type {
   ContentModerationAPIKeyStatus,
   ContentModerationConfig,
+  ContentModerationExcludedAccount,
   ContentModerationModelFilter,
   ContentModerationModelFilterType,
   KeywordBlockingMode,
@@ -63,6 +64,7 @@ export interface ConfigForm {
   sample_rate: NumberInput
   all_groups: boolean
   group_ids: number[]
+  excluded_accounts: ContentModerationExcludedAccount[]
   record_non_hits: boolean
   worker_count: NumberInput
   queue_size: NumberInput
@@ -103,6 +105,7 @@ export const defaultConfigForm = (blockMessage: string): ConfigForm => ({
   sample_rate: 100,
   all_groups: true,
   group_ids: [],
+  excluded_accounts: [],
   record_non_hits: false,
   worker_count: 4,
   queue_size: 32768,

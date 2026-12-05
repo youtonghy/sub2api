@@ -107,15 +107,8 @@ const USAGE_SORT_STORAGE_KEY = 'admin-users-usage-sort'
 // usage 主列或任意 usage_<platform> 子列可见时都需要批量拉取用量数据
 // 列 key → 平台名（'usage' 主列汇总所有平台时为 null）
 // 显式数组取代 Object.keys()：保证迭代顺序（决定列头排序按钮渲染顺序）
-// 不会因 JS 引擎差异或 USAGE_COLUMN_PLATFORMS 属性顺序调整而静默变化。
+// 不会因 JS 引擎差异或对象属性顺序调整而静默变化。
 const USAGE_COLUMN_KEYS: readonly string[] = ['usage', 'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity']
-const USAGE_COLUMN_PLATFORMS: Record<string, string | null> = {
-  usage: null,
-  usage_anthropic: 'anthropic',
-  usage_openai: 'openai',
-  usage_gemini: 'gemini',
-  usage_antigravity: 'antigravity'
-}
 const PLATFORM_USAGE_COLUMNS = USAGE_COLUMN_KEYS.filter((k) => k !== 'usage')
 
 // ===== 类型 =====
@@ -329,7 +322,7 @@ export default function UsersView() {
   const [usageStats, setUsageStats] = useState<Record<string, BatchUserUsageStats>>({})
   const [platformQuotaStats, setPlatformQuotaStats] = useState<Record<number, PlatformQuotaItem[]>>({})
 
-  const [usageSort, setUsageSort] = useState<UsageSortState>(loadInitialUsageSort)
+  const [usageSort, setUsageSort, usageSortRef] = useStateRef<UsageSortState>(loadInitialUsageSort)
   // 列头排序按钮点击后弹出的"今日/近30天"选择菜单，同时只允许一个列展开。
   const [openUsageSortMenu, setOpenUsageSortMenu] = useState<string | null>(null)
 
@@ -415,44 +408,13 @@ export default function UsersView() {
   const isColumnVisible = (key: string) => !hiddenColumns.has(key)
   const isForcedVisibleColumn = (key: string) => FORCED_VISIBLE_COLUMNS.has(key)
 
-  const getUsageValue = useCallback(
-    (userId: number, key: string, metric: UsageMetric): number => {
-      const stats = usageStats[userId]
-      if (!stats) return 0
-      const platform = USAGE_COLUMN_PLATFORMS[key]
-      if (platform === null) {
-        return metric === 'today' ? stats.today_actual_cost ?? 0 : stats.total_actual_cost ?? 0
-      }
-      const p = stats.by_platform?.find((x) => x.platform === platform)
-      if (!p) return 0
-      return metric === 'today' ? p.today_actual_cost ?? 0 : p.total_actual_cost ?? 0
-    },
-    [usageStats]
-  )
-
-  // 在 server-side 排序结果之上叠加用量列的本地排序；无 usageSort 时直接透传原数组。
-  // 稳定排序：等值按原 index 保序，避免拉取新用量数据时表行抖动。
-  const sortedUsers = useMemo(() => {
-    const s = usageSort
-    if (!s) return users
-    return [...users]
-      .map((row, index) => ({ row, index }))
-      .sort((a, b) => {
-        const av = getUsageValue(a.row.id, s.key, s.metric)
-        const bv = getUsageValue(b.row.id, s.key, s.metric)
-        if (av !== bv) return s.order === 'asc' ? av - bv : bv - av
-        return a.index - b.index
-      })
-      .map((x) => x.row)
-  }, [users, usageSort, getUsageValue])
-
   const {
     selectedIds,
     selectedCount,
     setSelectedIds,
     clear: clearSelection,
     removeMany: removeSelectedIds
-  } = useTableSelection<AdminUser>({ rows: sortedUsers, getId: (user) => user.id })
+  } = useTableSelection<AdminUser>({ rows: users, getId: (user) => user.id })
 
   // Group filter options: "All Groups" + active exclusive groups (value = group name for fuzzy match)
   const groupFilterOptions = useMemo(() => {
@@ -607,6 +569,8 @@ export default function UsersView() {
       const page = paginationRef.current
       const currentFilters = filtersRef.current
       const sort = sortStateRef.current
+      // 用量列排序由后端在分页前完成
+      const currentUsageSort = usageSortRef.current
 
       const response = await adminAPI.users.list(
         page.page,
@@ -620,8 +584,8 @@ export default function UsersView() {
           attributes: Object.keys(attrFilters).length > 0 ? attrFilters : undefined,
           // 始终请求 subscriptions：列隐藏时仍需用于 UserPlatformQuotaModal 的 active-subscription 警示 banner
           include_subscriptions: true,
-          sort_by: sort.sort_by,
-          sort_order: sort.sort_order
+          sort_by: currentUsageSort ? `${currentUsageSort.key}_${currentUsageSort.metric}` : sort.sort_by,
+          sort_order: currentUsageSort?.order ?? sort.sort_order
         },
         { signal }
       )
@@ -700,7 +664,7 @@ export default function UsersView() {
     if (wasHidden && key === 'groups') void loadAllGroups()
   }
 
-  // ===== 用量列本地排序 =====
+  // ===== 用量列排序（后端分页前排序） =====
 
   const persistUsageSort = (value: UsageSortState) => {
     try {
@@ -735,6 +699,8 @@ export default function UsersView() {
     setUsageSort(next)
     persistUsageSort(next)
     setOpenUsageSortMenu(null)
+    setPagination((prev) => ({ ...prev, page: 1 }))
+    void loadUsers()
   }
 
   // ===== 列表交互 =====
@@ -1364,7 +1330,7 @@ export default function UsersView() {
                     </button>
                   )
                 })}
-                <div className={styles.menuFootnote}>{t('admin.users.sortCurrentPageOnly')}</div>
+                <div className={styles.menuFootnote}>{t('admin.users.sortAllMatchingUsers')}</div>
               </div>
             </PopoverContent>
           </Popover>
@@ -1633,7 +1599,7 @@ export default function UsersView() {
       <div className={styles.tableArea}>
         <DataTable<AdminUser>
           columns={columns}
-          data={sortedUsers}
+          data={users}
           loading={loading}
           rowKey="id"
           selectable

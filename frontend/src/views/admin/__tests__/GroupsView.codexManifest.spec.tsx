@@ -186,7 +186,9 @@ describe('GroupsView Codex manifest binding', () => {
     fireEvent.click(editButton!)
     await flushPromises()
 
-    expect(manifestValue()).toBe(JSON.stringify(sourceGroup.codex_models_manifest_config))
+    expect(manifestValue()).toBe(
+      JSON.stringify({ ...sourceGroup.codex_models_manifest_config, keep_hidden_auto_modes: false })
+    )
 
     fireEvent.click(document.querySelector('[data-testid="codex-manifest-enable"]')!)
     await flushPromises()
@@ -194,6 +196,6 @@ describe('GroupsView Codex manifest binding', () => {
 
     fireEvent.click(document.querySelector('[data-testid="codex-manifest-select-account"]')!)
     await flushPromises()
-    expect(manifestValue()).toBe(JSON.stringify({ enabled: true, account_ids: [17], fallback_to_scheduler: false }))
+    expect(manifestValue()).toBe(JSON.stringify({ enabled: true, account_ids: [17], fallback_to_scheduler: false, keep_hidden_auto_modes: false }))
   })
 })

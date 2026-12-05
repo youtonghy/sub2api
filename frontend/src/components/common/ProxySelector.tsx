@@ -76,7 +76,7 @@ export default function ProxySelector({ value, onChange, proxies, disabled = fal
     ? `${selectedProxy.name} (${selectedProxy.protocol}://${selectedProxy.host}:${selectedProxy.port})`
     : t('admin.accounts.noProxy')
 
-  const query = searchQuery.toLowerCase()
+  const query = searchQuery.trim().toLowerCase()
   const filteredProxies = query
     ? proxies.filter((proxy) => proxy.name.toLowerCase().includes(query) || proxy.host.toLowerCase().includes(query))
     : proxies

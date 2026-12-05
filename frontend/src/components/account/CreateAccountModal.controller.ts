@@ -5,6 +5,7 @@
  * 处理函数总是通过 get() 读取最新值。派生值（computed）写成以状态为参数的纯函数，渲染与处理函数共用。
  */
 import { adminAPI } from '@/api/admin'
+import { SCHEDULING_THRESHOLD_PLATFORMS } from '@/api/admin/settings'
 import type { AccountOAuth, AddMethod } from '@/composables/useAccountOAuth'
 import type { AntigravityOAuth } from '@/composables/useAntigravityOAuth'
 import type { GeminiOAuth } from '@/composables/useGeminiOAuth'
@@ -151,6 +152,10 @@ const createInitialState = (show: boolean) => ({
   apiKeyValue: '',
   upstreamBillingAutoProbeEnabled: true,
   upstreamGroupSyncEnabled: false,
+  // 账号级自动停调阈值覆盖（创建时可选）：写入 credentials.account_scheduling_threshold，
+  // 关闭/留空 = 跟随系统平台阈值。
+  createSchedulingThresholdOverrideEnabled: false,
+  createSchedulingThresholdOverrideValue: 100 as number | '',
   // ── 国产供应商（Kimi / Zhipu / DeepSeek）账号类型、API 协议与端点 ──
   // 多协议供应商（国产厂商与走通用表单的供应商）的接入模式；OpenCode 用 openCodeAccountMode。
   accountMode: 'payg' as string,
@@ -392,6 +397,18 @@ export const isOAuthFlow = (s: CreateAccountState) => {
   }
   return s.accountCategory === 'oauth-based'
 }
+
+// handleSubmit 中走到通用 apikey 创建分支的条件：其余分支（OAuth 流程、Bedrock、
+// Antigravity upstream、service_account）都会先行返回，不会写入阈值。
+const submitsViaGenericApiKeyPath = (s: CreateAccountState) =>
+  !isOAuthFlow(s) &&
+  !(s.form.platform === 'anthropic' && s.accountCategory === 'bedrock') &&
+  !(s.form.platform === 'antigravity' && s.antigravityAccountType === 'upstream') &&
+  !((s.form.platform === 'gemini' || s.form.platform === 'anthropic') && s.accountCategory === 'service_account')
+
+// 仅对后端白名单平台显示账号级自动停调阈值覆盖
+export const supportsCreateSchedulingThresholdOverride = (s: CreateAccountState) =>
+  (SCHEDULING_THRESHOLD_PLATFORMS as readonly string[]).includes(s.form.platform) && submitsViaGenericApiKeyPath(s)
 
 /** 授权流程只在第二步挂载；未挂载时等同于 Vue 版 flowHandle 为 null */
 const mountedFlow = (s: CreateAccountState) => (s.step === 2 ? s.flowState : null)
@@ -1220,6 +1237,8 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       upstreamRequestIdHeader: '',
       upstreamBillingAutoProbeEnabled: true,
       upstreamGroupSyncEnabled: false,
+      createSchedulingThresholdOverrideEnabled: false,
+      createSchedulingThresholdOverrideValue: 100,
       editQuotaLimit: null,
       editQuotaDailyLimit: null,
       editQuotaWeeklyLimit: null,
@@ -1862,6 +1881,13 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       if (providerRoutesByModel(form.platform)) {
         applyOpenCodeGoProtocolRules(credentials, s.openCodeGoProtocolRules, 'create')
       }
+    }
+
+    // 账号级自动停调阈值覆盖：仅白名单平台、勾选时写入，值收敛到 1..100
+    // （100 = 禁用当前账号自动停调，不写则跟随系统平台阈值）。
+    if (supportsCreateSchedulingThresholdOverride(s) && s.createSchedulingThresholdOverrideEnabled) {
+      const numeric = Math.trunc(Number(s.createSchedulingThresholdOverrideValue) || 100)
+      credentials.account_scheduling_threshold = Math.min(100, Math.max(1, numeric))
     }
 
     // Add model mapping if configured（OpenAI 开启自动透传时不应用）
@@ -2624,13 +2650,12 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
           const formName = get().form.name
           const accountName = refreshTokens.length > 1 ? `${formName} #${i + 1}` : formName
 
-          // Note: Antigravity doesn't have buildExtraInfo, so we pass empty extra or rely on credentials
           const createPayload = withAntigravityConfirmFlag({
             name: accountName,
             platform: 'antigravity',
             type: 'oauth',
             credentials,
-            extra: withUpstreamRequestIdHeader({}),
+            extra: withUpstreamRequestIdHeader(buildAntigravityExtra()),
             ...baseAccountFields()
           })
           await adminAPI.accounts.create(createPayload)

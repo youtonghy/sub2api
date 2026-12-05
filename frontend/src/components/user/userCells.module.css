@@ -8,6 +8,7 @@
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -35,6 +36,26 @@
 .infoIcon {
   flex: none;
   color: var(--text-muted);
+}
+
+.infoButton {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* 点按展开的明细（触屏没有悬停），样式与 tooltip 气泡一致 */
+.inlineBreakdown {
+  margin-top: 6px;
+  max-width: calc(100vw - 4rem);
+  overflow-x: auto;
+  border-radius: var(--radius-control);
+  background: var(--foreground);
+  color: var(--background);
+  padding: 8px 12px;
 }
 
 .trigger {

@@ -734,12 +734,17 @@ export default function AccountUsageCell({
   const forbiddenType = usageInfo?.forbidden_type || 'forbidden'
   const validationURL = usageInfo?.validation_url || ''
 
-  // 需要重新授权（401）
+  // 已确认需要重新授权
   const needsReauth = !!usageInfo?.needs_reauth
 
-  // 降级错误标签（rate_limited / network_error）
-  const usageErrorLabel =
-    usageInfo?.error_code === 'rate_limited' ? t('admin.accounts.rateLimited') : t('admin.accounts.usageError')
+  // 配额查询错误标签
+  const usageErrorLabel = (() => {
+    const code = usageInfo?.error_code
+    if (code === 'access_token_expired') return t('admin.accounts.accessTokenExpired')
+    if (code === 'unauthenticated') return t('admin.accounts.usageAuthenticationFailed')
+    if (code === 'rate_limited') return t('admin.accounts.rateLimited')
+    return t('admin.accounts.usageError')
+  })()
 
   const forbiddenLabel =
     forbiddenType === 'validation'

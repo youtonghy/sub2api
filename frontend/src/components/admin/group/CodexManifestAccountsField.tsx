@@ -238,6 +238,20 @@ export default function CodexManifestAccountsField({
       ) : (
         <p className={styles.hint}>{t('admin.groups.codexModelsManifest.disabledHint')}</p>
       )}
+
+      {/* Independent of pinned accounts: also applies to scheduler discovery. */}
+      <div className={styles.toggleHead}>
+        <div className={styles.toggleText}>
+          <span className={styles.label}>{t('admin.groups.codexModelsManifest.keepHiddenAutoModes')}</span>
+          <p className={styles.hint}>{t('admin.groups.codexModelsManifest.keepHiddenAutoModesHint')}</p>
+        </div>
+        <Switch
+          data-testid="codex-manifest-keep-hidden-auto-modes-toggle"
+          aria-label={t('admin.groups.codexModelsManifest.keepHiddenAutoModes')}
+          checked={config.keep_hidden_auto_modes ?? false}
+          onCheckedChange={(keep_hidden_auto_modes) => emitUpdate({ keep_hidden_auto_modes })}
+        />
+      </div>
     </div>
   )
 }

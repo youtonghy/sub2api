@@ -570,6 +570,30 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]?.upstream_billing_probe_enabled).toBe(true)
   })
 
+  it('writes the optional scheduling threshold override only for API key creation', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    // OAuth 创建走授权流程，不会写入阈值，所以不显示该设置
+    expect(screen.queryByTestId('create-account-scheduling-threshold')).toBeNull()
+
+    await selectButtonByText(wrapper, 'API Key')
+    expect(screen.queryByTestId('create-account-scheduling-threshold-value')).toBeNull()
+    await click(within(screen.getByTestId('create-account-scheduling-threshold')).getByRole('checkbox'))
+    await setValue(screen.getByTestId('create-account-scheduling-threshold-value'), '150')
+    await setValue(textInput(wrapper), 'openai account')
+    await setValue(passwordInput(wrapper), 'test-api-key')
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials?.account_scheduling_threshold).toBe(100)
+  })
+
+  it('omits the scheduling threshold when the override is left off', async () => {
+    await submitApiKeyAccount('openai')
+
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials).not.toHaveProperty('account_scheduling_threshold')
+  })
+
   it('waits for the initial upstream billing probe before refreshing the account list', async () => {
     let resolveProbe: (() => void) | undefined
     probeUpstreamBillingMock.mockImplementationOnce(

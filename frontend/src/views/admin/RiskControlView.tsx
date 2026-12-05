@@ -50,6 +50,7 @@ import type {
   UpdateContentModerationConfig
 } from '@/api/admin/riskControl'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector'
+import RiskControlExcludedAccountsSelector from '@/components/admin/RiskControlExcludedAccountsSelector'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { Alert } from '@/components/arc/alert/alert'
 import { Badge, type BadgeTone } from '@/components/arc/badge/badge'
@@ -322,6 +323,9 @@ export default function RiskControlView() {
         : t('admin.riskControl.modelFilterAllSummary')
   const modelFilterPreviewModels = configForm.model_filter_models.slice(0, 6)
   const hiddenModelFilterModelCount = Math.max(0, configForm.model_filter_models.length - modelFilterPreviewModels.length)
+  const excludedAccountsCount = configForm.excluded_accounts.length
+  const excludedAccountPreviewItems = configForm.excluded_accounts.slice(0, 6)
+  const hiddenExcludedAccountCount = Math.max(0, excludedAccountsCount - excludedAccountPreviewItems.length)
 
   const filteredGroups = useMemo(() => {
     const keyword = groupSearch.trim().toLowerCase()
@@ -597,6 +601,7 @@ export default function RiskControlView() {
       sample_rate: config.sample_rate ?? 100,
       all_groups: config.all_groups,
       group_ids: Array.isArray(config.group_ids) ? [...config.group_ids] : [],
+      excluded_accounts: (config.excluded_accounts ?? []).map((item) => ({ ...item })),
       record_non_hits: config.record_non_hits,
       worker_count: config.worker_count || 4,
       queue_size: config.queue_size || 32768,
@@ -736,6 +741,7 @@ export default function RiskControlView() {
         sample_rate: Number(form.sample_rate) || 0,
         all_groups: form.all_groups,
         group_ids: form.all_groups ? [] : [...form.group_ids],
+        excluded_account_ids: form.excluded_accounts.map((item) => item.id),
         record_non_hits: form.record_non_hits,
         clear_api_key: form.clear_api_key,
         worker_count: Number(form.worker_count) || 4,
@@ -1708,6 +1714,13 @@ export default function RiskControlView() {
             : null}
         </div>
       </section>
+
+      <RiskControlExcludedAccountsSelector
+        value={configForm.excluded_accounts}
+        onChange={(excluded_accounts) => patchForm({ excluded_accounts })}
+        allGroups={configForm.all_groups}
+        groupIds={configForm.group_ids}
+      />
     </div>
   )
 
@@ -2232,6 +2245,26 @@ export default function RiskControlView() {
               </div>
             ) : null}
           </div>
+
+          {excludedAccountsCount > 0 ? (
+            <div className={styles.modelStrip} data-test="excluded-accounts-overview">
+              <div className={styles.modelStripSummary}>
+                <ShieldCheck size={14} aria-hidden="true" className={styles.mutedIcon} />
+                <span className={styles.strong}>{t('admin.riskControl.excludedAccounts.title')}</span>
+                <span className={styles.truncateMuted}>
+                  {t('admin.riskControl.excludedAccounts.summaryCount', { count: excludedAccountsCount })}
+                </span>
+              </div>
+              <div className={styles.chips}>
+                {excludedAccountPreviewItems.map((account) => (
+                  <span key={account.id} className={styles.chip}>
+                    <span className={styles.mono}>#{account.id}</span>&nbsp;{account.name}
+                  </span>
+                ))}
+                {hiddenExcludedAccountCount > 0 ? <span className={styles.chip}>+{hiddenExcludedAccountCount}</span> : null}
+              </div>
+            </div>
+          ) : null}
 
           <div className={styles.filterRow}>
             <Select

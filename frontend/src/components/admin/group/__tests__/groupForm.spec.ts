@@ -65,7 +65,7 @@ describe('groupForm', () => {
     expect(payload.profit_control_enabled).toBe(true)
     expect(payload.profit_min_margin).toBeCloseTo(0.1)
     expect(payload.model_routing).toEqual({ 'claude-*': [3] })
-    expect(payload.codex_models_manifest_config).toEqual({ enabled: false, account_ids: [], fallback_to_scheduler: false })
+    expect(payload.codex_models_manifest_config).toEqual({ enabled: false, account_ids: [], fallback_to_scheduler: false, keep_hidden_auto_modes: false })
     // 未开启生图时批量生图被关闭，批量倍率恢复默认
     expect(payload.allow_batch_image_generation).toBe(false)
     expect(payload.batch_image_discount_multiplier).toBe(0.5)
@@ -94,7 +94,7 @@ describe('groupForm', () => {
     expect(payload.fallback_group_id).toBe(0)
     expect(payload.fallback_group_id_on_invalid_request).toBe(0)
     // 非 openai 分组固定提交关闭的 manifest
-    expect(payload.codex_models_manifest_config).toEqual({ enabled: false, account_ids: [], fallback_to_scheduler: false })
+    expect(payload.codex_models_manifest_config).toEqual({ enabled: false, account_ids: [], fallback_to_scheduler: false, keep_hidden_auto_modes: false })
     expect(payload.video_model_prices).toEqual({})
     expect(payload.status).toBe('active')
   })

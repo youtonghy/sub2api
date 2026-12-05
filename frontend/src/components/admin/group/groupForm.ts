@@ -262,7 +262,8 @@ export function createGroupFormDefaults(mode: GroupFormMode): GroupFormState {
 export const createCodexManifestDefaults = (): CodexModelsManifestConfig => ({
   enabled: false,
   account_ids: [],
-  fallback_to_scheduler: false
+  fallback_to_scheduler: false,
+  keep_hidden_auto_modes: false
 })
 
 // ===== 模型定价 =====
@@ -775,7 +776,8 @@ export function buildUpdateGroupPayload(
         ? {
             enabled: ctx.codexManifest.enabled,
             account_ids: [...ctx.codexManifest.account_ids],
-            fallback_to_scheduler: ctx.codexManifest.fallback_to_scheduler
+            fallback_to_scheduler: ctx.codexManifest.fallback_to_scheduler,
+            keep_hidden_auto_modes: ctx.codexManifest.keep_hidden_auto_modes ?? false
           }
         : createCodexManifestDefaults(),
     supported_model_scopes: normalizeSupportedModelScopesForPlatform(form.platform, form.supported_model_scopes),

@@ -944,7 +944,7 @@ describe('UseKeyModal', () => {
     await flushPromises()
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://example.com/v1/models?client_version=0.158.0',
+      'https://example.com/v1/models?format=codex',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer sk-composite-test' })
       })
@@ -1106,6 +1106,10 @@ describe('UseKeyModal', () => {
         expect(configToml).not.toContain('model_catalog_json')
         expect(configToml).toContain('requires_openai_auth = false')
         expect(configToml).not.toContain('client_version')
+        // Codex rejects these removed top-level keys; network_access is a boolean under [sandbox_workspace_write]
+        expect(configToml).not.toContain('disable_response_storage')
+        expect(configToml).not.toContain('windows_wsl_setup_acknowledged')
+        expect(configToml).toContain('[sandbox_workspace_write]\nnetwork_access = true')
         expect(wrapper.find('[data-testid="codex-model-catalog"]').exists()).toBe(true)
 
         await wrapper.get('[data-testid="codex-model-catalog-mode"]').setValue('file')

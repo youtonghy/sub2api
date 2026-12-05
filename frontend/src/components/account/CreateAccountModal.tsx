@@ -84,6 +84,7 @@ import {
   openAITextGenerationCapabilityEnabled,
   openaiResponsesWebSocketV2Mode,
   routesByModel,
+  supportsCreateSchedulingThresholdOverride,
   syncPreviewCredentials,
   upstreamGroupSource,
   vertexUsesApiKey,
@@ -104,6 +105,7 @@ import OpenAIImageSizeTiersField from './OpenAIImageSizeTiersField'
 import OpenCodeGoProtocolRulesEditor from './OpenCodeGoProtocolRulesEditor'
 import QuotaLimitCard, { type QuotaLimitCardValues } from './QuotaLimitCard'
 import UpstreamRequestIdHeaderField from './UpstreamRequestIdHeaderField'
+import { NumberInput } from './EditAccountModal.parts'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 
 export interface CreateAccountModalProps {
@@ -969,6 +971,42 @@ export default function CreateAccountModal({ show, proxies, groups, onClose, onC
               }
             ]}
           />
+        </FormSection>
+      ) : null}
+
+      {/* 账号级自动停调阈值覆盖（可选）：关闭表示跟随系统平台阈值 */}
+      {supportsCreateSchedulingThresholdOverride(s) ? (
+        <FormSection>
+          <div className={formStyles.stack} data-testid="create-account-scheduling-threshold">
+            <div className={formStyles.toggleHead}>
+              <div className={formStyles.toggleText}>
+                <span className={formStyles.label}>{t('admin.accounts.accountSchedulingThresholdOverride')}</span>
+                <p className={formStyles.hint}>{t('admin.accounts.cnProviders.schedulingThresholdCreateHint')}</p>
+              </div>
+              <Checkbox
+                data-testid="create-account-scheduling-threshold-enabled"
+                aria-label={t('admin.accounts.accountSchedulingThresholdOverride')}
+                checked={s.createSchedulingThresholdOverrideEnabled}
+                onCheckedChange={(checked) => set({ createSchedulingThresholdOverrideEnabled: checked === true })}
+              />
+            </div>
+            {s.createSchedulingThresholdOverrideEnabled ? (
+              <FormField
+                label={t('admin.accounts.accountSchedulingThresholdOverrideValue')}
+                htmlFor="create-account-scheduling-threshold-value"
+                hint={t('admin.accounts.accountSchedulingThresholdOverrideDisabledHint')}
+              >
+                <NumberInput
+                  id="create-account-scheduling-threshold-value"
+                  testId="create-account-scheduling-threshold-value"
+                  value={s.createSchedulingThresholdOverrideValue}
+                  onChange={(value) => set({ createSchedulingThresholdOverrideValue: value })}
+                  min={1}
+                  max={100}
+                />
+              </FormField>
+            ) : null}
+          </div>
         </FormSection>
       ) : null}
 

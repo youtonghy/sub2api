@@ -399,7 +399,7 @@ describe('admin UsersView', () => {
     )
   })
 
-  it('clears usage current-page sort when switching to last_used_at server sort', async () => {
+  it('requests global usage sorting and clears it when switching to last_used_at', async () => {
     vi.useFakeTimers()
     localStorage.setItem('user-column-settings-version', '3')
     localStorage.setItem(
@@ -449,7 +449,13 @@ describe('admin UsersView', () => {
     click('usage-sort-usage-today')
     await flushPromises()
 
-    expect(getByTest('row-order').textContent).toBe('usage-first@example.com,last-used-first@example.com')
+    expect(listUsers).toHaveBeenLastCalledWith(1, 20, expect.objectContaining({ sort_by: 'usage_today', sort_order: 'desc' }), expect.any(Object))
+    // Keep server order even when the asynchronously loaded page costs disagree.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    await flushPromises()
+    expect(getByTest('row-order').textContent).toBe('last-used-first@example.com,usage-first@example.com')
     expect(localStorage.getItem('admin-users-usage-sort')).toContain('"key":"usage"')
 
     click('sort-last-used')
@@ -466,6 +472,37 @@ describe('admin UsersView', () => {
       }),
       expect.any(Object)
     )
+  })
+
+  it('retains restored platform usage sorting across pages and resets the page on sort changes', async () => {
+    localStorage.setItem('user-column-settings-version', '3')
+    localStorage.setItem(
+      'user-hidden-columns',
+      JSON.stringify(['balance_platform_quota', 'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity'])
+    )
+    localStorage.setItem('admin-users-usage-sort', JSON.stringify({ key: 'usage_openai', metric: 'total', order: 'asc' }))
+    listUsers.mockResolvedValue({ items: [createAdminUser()], total: 45, page: 1, page_size: 20, pages: 3 })
+
+    render(<UsersView />)
+    await flushPromises()
+    expect(listUsers).toHaveBeenLastCalledWith(1, 20, expect.objectContaining({ sort_by: 'usage_openai_total', sort_order: 'asc' }), expect.any(Object))
+
+    click('next-page')
+    await flushPromises()
+    expect(listUsers).toHaveBeenLastCalledWith(2, 20, expect.objectContaining({ sort_by: 'usage_openai_total', sort_order: 'asc' }), expect.any(Object))
+
+    for (const order of ['desc', 'asc'] as const) {
+      click('usage-sort-trigger-usage')
+      click('usage-sort-usage-today')
+      await flushPromises()
+      expect(listUsers).toHaveBeenLastCalledWith(1, 20, expect.objectContaining({ sort_by: 'usage_today', sort_order: order }), expect.any(Object))
+    }
+
+    click('usage-sort-trigger-usage')
+    click('usage-sort-usage-today')
+    await flushPromises()
+    expect(listUsers).toHaveBeenLastCalledWith(1, 20, expect.objectContaining({ sort_by: 'created_at', sort_order: 'desc' }), expect.any(Object))
+    expect(localStorage.getItem('admin-users-usage-sort')).toBeNull()
   })
 
   it('keeps selected user IDs across pages and clears them after a successful bulk update', async () => {

@@ -303,9 +303,18 @@ export default function KeysView() {
   const [showResetQuotaDialog, setShowResetQuotaDialog] = useState(false)
   const [showResetRateLimitDialog, setShowResetRateLimitDialog] = useState(false)
   const [showUseKeyModal, setShowUseKeyModal] = useState(false)
-  const [showCcsClientSelect, setShowCcsClientSelect] = useState(false)
   const [showColumnDropdown, setShowColumnDropdown] = useState(false)
   const [pendingCcsRow, setPendingCcsRow] = useState<ApiKey | null>(null)
+  const selectingCodexTransport = pendingCcsRow?.group?.platform === 'openai'
+  const ccsClientOptions = selectingCodexTransport
+    ? ([
+        { clientType: 'codex-http', Icon: Terminal, label: 'codexHttp' },
+        { clientType: 'codex-websocket', Icon: Terminal, label: 'codexWebSocket' }
+      ] as const)
+    : ([
+        { clientType: 'claude', Icon: Terminal, label: 'claudeCode' },
+        { clientType: 'gemini', Icon: Sparkles, label: 'geminiCli' }
+      ] as const)
   const [selectedKey, setSelectedKeyState] = useState<ApiKey | null>(null)
   const [copiedKeyId, setCopiedKeyId] = useState<number | null>(null)
   const [groupSelectorKeyId, setGroupSelectorKeyId] = useState<number | null>(null)
@@ -443,6 +452,7 @@ export default function KeysView() {
     const { signal } = controller
     const q = live.current
     setLoading(true)
+    setUsageStats({})
     setUsageLoading(false)
     try {
       // Build filters
@@ -921,27 +931,21 @@ export default function KeysView() {
   const importToCcswitch = (row: ApiKey) => {
     const platform = row.group?.platform || 'anthropic'
 
-    // For antigravity platform, show client selection dialog
-    if (platform === 'antigravity') {
+    if (platform === 'antigravity' || platform === 'openai') {
       setPendingCcsRow(row)
-      setShowCcsClientSelect(true)
       return
     }
 
-    // For other platforms, execute directly
     executeCcsImport(row, platform === 'gemini' ? 'gemini' : 'claude')
   }
 
   const handleCcsClientSelect = (clientType: CcSwitchClientType) => {
-    if (pendingCcsRow) {
-      executeCcsImport(pendingCcsRow, clientType)
-    }
-    setShowCcsClientSelect(false)
-    setPendingCcsRow(null)
+    const row = pendingCcsRow
+    closeCcsClientSelect()
+    if (row) executeCcsImport(row, clientType)
   }
 
   const closeCcsClientSelect = () => {
-    setShowCcsClientSelect(false)
     setPendingCcsRow(null)
   }
 
@@ -1089,18 +1093,22 @@ export default function KeysView() {
       <div className={styles.usageCell}>
         <div className={styles.inline}>
           <span className={styles.muted}>{t('keys.today')}:</span>
-          {usageLoading && !usageStats[row.id] ? (
+          {usageLoading ? (
             <span className={styles.usagePending} data-test="usage-pending" aria-hidden="true" />
+          ) : usageStats[row.id] ? (
+            <span className={styles.strong}>${usageStats[row.id].today_actual_cost.toFixed(4)}</span>
           ) : (
-            <span className={styles.strong}>${(usageStats[row.id]?.today_actual_cost ?? 0).toFixed(4)}</span>
+            <span title={t('usage.statsUnavailable')}>—</span>
           )}
         </div>
         <div className={styles.inline}>
           <span className={styles.muted}>{t('keys.total')}:</span>
-          {usageLoading && !usageStats[row.id] ? (
+          {usageLoading ? (
             <span className={styles.usagePending} aria-hidden="true" />
+          ) : usageStats[row.id] ? (
+            <span className={styles.strong}>${usageStats[row.id].total_actual_cost.toFixed(4)}</span>
           ) : (
-            <span className={styles.strong}>${(usageStats[row.id]?.total_actual_cost ?? 0).toFixed(4)}</span>
+            <span title={t('usage.statsUnavailable')}>—</span>
           )}
         </div>
         {/* Quota progress (if quota is set) */}
@@ -1667,10 +1675,10 @@ export default function KeysView() {
         onClose={closeUseKeyModal}
       />
 
-      {/* CCS Client Selection Dialog for Antigravity */}
+      {/* CC Switch import options */}
       <BaseDialog
-        show={showCcsClientSelect}
-        title={t('keys.ccsClientSelect.title')}
+        show={pendingCcsRow !== null}
+        title={t(selectingCodexTransport ? 'keys.ccsClientSelect.transportTitle' : 'keys.ccsClientSelect.title')}
         width="narrow"
         onClose={closeCcsClientSelect}
         footer={
@@ -1680,18 +1688,15 @@ export default function KeysView() {
         }
       >
         <div className={styles.ccsBody}>
-          <p className={styles.secondary}>{t('keys.ccsClientSelect.description')}</p>
+          {!selectingCodexTransport && <p className={styles.secondary}>{t('keys.ccsClientSelect.description')}</p>}
           <div className={styles.ccsGrid}>
-            <button type="button" className={styles.ccsOption} onClick={() => handleCcsClientSelect('claude')}>
-              <Terminal size={28} aria-hidden="true" />
-              <span className={styles.strong}>{t('keys.ccsClientSelect.claudeCode')}</span>
-              <span className={styles.ccsDesc}>{t('keys.ccsClientSelect.claudeCodeDesc')}</span>
-            </button>
-            <button type="button" className={styles.ccsOption} onClick={() => handleCcsClientSelect('gemini')}>
-              <Sparkles size={28} aria-hidden="true" />
-              <span className={styles.strong}>{t('keys.ccsClientSelect.geminiCli')}</span>
-              <span className={styles.ccsDesc}>{t('keys.ccsClientSelect.geminiCliDesc')}</span>
-            </button>
+            {ccsClientOptions.map(({ clientType, Icon, label }) => (
+              <button key={clientType} type="button" className={styles.ccsOption} onClick={() => handleCcsClientSelect(clientType)}>
+                <Icon size={28} aria-hidden="true" />
+                <span className={styles.strong}>{t(`keys.ccsClientSelect.${label}`)}</span>
+                <span className={styles.ccsDesc}>{t(`keys.ccsClientSelect.${label}Desc`)}</span>
+              </button>
+            ))}
           </div>
         </div>
       </BaseDialog>
