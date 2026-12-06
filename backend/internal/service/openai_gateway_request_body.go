@@ -2665,15 +2665,23 @@ func openAIGroupForcedServiceTier(ctx context.Context, account *Account, model s
 // The request Group takes precedence: when it forces a tier for this model,
 // every account in the group uses it. Only when the group forces nothing does
 // the selected account's own openai_force_ultrafast / openai_force_fast
-// setting apply, with the same Ultrafast > Fast > client resolution.
+// setting apply, with the same Ultrafast > Fast > client resolution. The
+// account flags only cover GPT models (upstream model name starting with
+// "gpt"); other models routed to the account keep the client's value.
 func openAIForcedServiceTier(ctx context.Context, account *Account, model string) string {
 	if tier := openAIGroupForcedServiceTier(ctx, account, model); tier != "" {
 		return tier
 	}
-	if account == nil || account.Platform != PlatformOpenAI {
+	if account == nil || account.Platform != PlatformOpenAI || !isOpenAIAccountForceTierModel(model) {
 		return ""
 	}
 	return resolveOpenAIForcedServiceTier(account, model, account.IsOpenAIForceFastEnabled(), account.IsOpenAIForceUltrafastEnabled())
+}
+
+// isOpenAIAccountForceTierModel reports whether the account-level force
+// Fast/Ultrafast flags apply to the upstream model: only GPT models qualify.
+func isOpenAIAccountForceTierModel(model string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(model)), "gpt")
 }
 
 // resolveOpenAIForcedServiceTier applies the shared Ultrafast > Fast resolution.

@@ -2418,7 +2418,7 @@ func (a *Account) IsOpenAIResponsesFlattenNamespacesEnabled() bool {
 
 // IsOpenAIForceFastEnabled 返回账号级"强制 Fast"开关。
 // 字段：accounts.extra.openai_force_fast，缺省 false。
-// 仅当请求所属分组未强制任何 service_tier 时生效（见 openAIForcedServiceTier）。
+// 仅对 gpt 开头的模型、且请求所属分组未强制任何 service_tier 时生效（见 openAIForcedServiceTier）。
 func (a *Account) IsOpenAIForceFastEnabled() bool {
 	if a == nil || a.Platform != PlatformOpenAI || a.Extra == nil {
 		return false
