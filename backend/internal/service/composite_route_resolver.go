@@ -76,6 +76,13 @@ func compositeCrossPlatformFallbackEligible(platforms []string, endpoint string)
 	return true
 }
 
+// compositeOwnershipOAuthAmbiguous 报告多平台认领中是否含 OpenAI 网关 OAuth 声明方
+// 且模型名兜底落在 OpenAI 网关族：这类凭据只能走 OpenAI 网关管线。
+func compositeOwnershipOAuthAmbiguous(ownership CompositeModelOwnership, model string) bool {
+	guessed, ok := DetectModelPlatform(model)
+	return ok && ownership.OpenAIGatewayOAuthClaimed && domain.UsesOpenAIGateway(guessed)
+}
+
 // ListExactPublicModels returns enabled, concrete route IDs suitable for a model catalog.
 func (r *CompositeRouteResolver) ListExactPublicModels(ctx context.Context, groupID int64, endpoint string, includeSystemOne bool) ([]string, error) {
 	if r == nil || r.repo == nil || groupID <= 0 {
@@ -166,27 +173,46 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 			if _, detectable := DetectModelPlatform(model); !detectable {
 				return decision, fmt.Errorf("resolve account model ownership: %w", err)
 			}
+		} else if len(normalizeCompositeCandidatePlatforms(ownership.CandidatePlatforms)) > 1 {
+			// 跨平台优先级回退（fork 开关，优先于候选池）：序列全部属于 OpenAI 网关族
+			// 且不含 grok 时，首选平台为最高优先级认领账号所在平台，其余平台在首选
+			// 平台选号耗尽后由 OpenAI 网关 handler 依次尝试。含 OpenAI 网关 OAuth
+			// 声明且模型名兜底落在 OpenAI 网关族的歧义情形不回退，交给候选池处理。
+			if compositeCrossPlatformFallbackEligible(ownership.Platforms, endpoint) &&
+				!compositeOwnershipOAuthAmbiguous(ownership, model) &&
+				r.crossPlatformFallbackEnabled(ctx) {
+				return CompositeRouteDecision{
+					Matched:               true,
+					Source:                CompositeRouteSourceAccount,
+					GroupID:               groupID,
+					PublicModel:           model,
+					TargetPlatform:        ownership.Platforms[0],
+					UpstreamModel:         model,
+					Endpoint:              endpoint,
+					FallbackPlatforms:     append([]string(nil), ownership.Platforms[1:]...),
+					RequiredClaimStrength: ownership.RequiredClaimStrength,
+				}, nil
+			}
+			// 稳定候选池：同一公开模型由多个平台同时提供。Matched=true 且
+			// TargetPlatform 为空，不回退 generic/detector，也不在此猜单平台；
+			// 选择期由统一 OpenAI 兼容 selector 按既有 priority/load/sticky 决定。
+			return CompositeRouteDecision{
+				Matched:               true,
+				Source:                CompositeRouteSourceAccountPool,
+				GroupID:               groupID,
+				PublicModel:           model,
+				CandidatePlatforms:    normalizeCompositeCandidatePlatforms(ownership.CandidatePlatforms),
+				Endpoint:              endpoint,
+				RequiredClaimStrength: ownership.RequiredClaimStrength,
+			}, nil
 		} else if ownership.Ambiguous {
+			// 旧形态保护：Ambiguous=true 但未携带候选集合（老 mock / 异常输入）
+			// 仍明确失败，不伪造 pool，也不让 detector 猜单平台。
 			decision.Reason = CompositeRouteReasonAmbiguous
 			// 未解析的请求由下游 handler 按模型名前缀兜底选平台；只有兜底落在
 			// OpenAI 网关族时，OpenAI 网关 OAuth 声明方才会被误送进 Anthropic 管线。
-			if guessed, ok := DetectModelPlatform(model); ok && ownership.OpenAIGatewayOAuthClaimed && domain.UsesOpenAIGateway(guessed) {
+			if compositeOwnershipOAuthAmbiguous(ownership, model) {
 				decision.Reason = CompositeRouteReasonOAuthAmbiguous
-				return decision, nil
-			}
-			// 跨平台优先级回退：首选平台为最高优先级认领账号所在平台，其余平台
-			// 在首选平台选号耗尽后由 OpenAI 网关 handler 依次尝试。
-			if compositeCrossPlatformFallbackEligible(ownership.Platforms, endpoint) && r.crossPlatformFallbackEnabled(ctx) {
-				return CompositeRouteDecision{
-					Matched:           true,
-					Source:            CompositeRouteSourceAccount,
-					GroupID:           groupID,
-					PublicModel:       model,
-					TargetPlatform:    ownership.Platforms[0],
-					UpstreamModel:     model,
-					Endpoint:          endpoint,
-					FallbackPlatforms: append([]string(nil), ownership.Platforms[1:]...),
-				}, nil
 			}
 			return decision, nil
 		} else if ownership.Matched {
@@ -196,13 +222,14 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 				return decision, nil
 			}
 			return CompositeRouteDecision{
-				Matched:        true,
-				Source:         CompositeRouteSourceAccount,
-				GroupID:        groupID,
-				PublicModel:    model,
-				TargetPlatform: platform,
-				UpstreamModel:  model,
-				Endpoint:       endpoint,
+				Matched:               true,
+				Source:                CompositeRouteSourceAccount,
+				GroupID:               groupID,
+				PublicModel:           model,
+				TargetPlatform:        platform,
+				UpstreamModel:         model,
+				Endpoint:              endpoint,
+				RequiredClaimStrength: ownership.RequiredClaimStrength,
 			}, nil
 		}
 	}

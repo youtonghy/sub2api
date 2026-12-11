@@ -15,7 +15,8 @@ import (
 )
 
 // Scenario: 跨平台回退开启时，多个 OpenAI 网关族平台认领的模型在中间件即解析出
-// 首选平台并注入回退序列，从而分发到 OpenAI 网关 handler；关闭时保持未解析。
+// 首选平台并注入回退序列，从而分发到 OpenAI 网关 handler；关闭时交给账号池
+// （不固定目标平台，候选平台写入 ctx）。
 func TestCompositeTargetPlatformMiddlewareCrossPlatformFallback(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {
@@ -30,8 +31,10 @@ func TestCompositeTargetPlatformMiddlewareCrossPlatformFallback(t *testing.T) {
 			resolver := service.NewCompositeRouteResolver(nil)
 			resolver.SetModelOwnershipResolver(func(context.Context, int64, string) (service.CompositeModelOwnership, error) {
 				return service.CompositeModelOwnership{
-					Ambiguous: true,
-					Platforms: []string{service.PlatformOpenAI, service.PlatformOpenCodeGo},
+					Matched:               true,
+					CandidatePlatforms:    []string{service.PlatformOpenAI, service.PlatformOpenCodeGo},
+					RequiredClaimStrength: service.CompositeClaimExplicit,
+					Platforms:             []string{service.PlatformOpenAI, service.PlatformOpenCodeGo},
 				}, nil
 			})
 			resolver.SetCrossPlatformFallbackEnabled(func(context.Context) bool { return tc.enabled })
@@ -55,6 +58,7 @@ func TestCompositeTargetPlatformMiddlewareCrossPlatformFallback(t *testing.T) {
 					require.True(t, domain.UsesOpenAIGateway(getGroupPlatform(c)), "must dispatch to the OpenAI gateway handler")
 				} else {
 					require.Empty(t, service.CompositeFallbackPlatformsFromContext(c.Request.Context()))
+					require.Equal(t, []string{service.PlatformOpenAI, service.PlatformOpenCodeGo}, service.CompositeCandidatePlatformsFromContext(c.Request.Context()))
 				}
 				c.Status(http.StatusNoContent)
 			})

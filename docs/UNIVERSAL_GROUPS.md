@@ -108,8 +108,30 @@ Composite routing detects common public model IDs and provider-prefixed IDs:
 - `deepseek-*` routes to DeepSeek.
 - `minimax-*`, `abab*`, and `minimax/*` route to MiniMax.
 
-Unknown or ambiguous model names fail closed with a client error instead of
-guessing a provider.
+Unknown model names fail closed with a client error instead of guessing a
+provider.
+
+### One model claimed by several platforms
+
+When accounts of more than one platform claim the same public model (exact
+`model_mapping` key or a controlled native mapping; wildcard mappings only count
+when no platform claims the model explicitly), the request is handled in one of
+two ways:
+
+- **Cross-platform priority fallback** (admin setting
+  `composite_cross_platform_fallback`, default off): applies when the switch is
+  on and every claiming platform is an OpenAI-gateway platform other than Grok.
+  The platform of the highest-priority claiming account is tried first; the
+  next platform is used only after the current one has no usable account left.
+- **Account pool** (everything else: switch off, a Grok / Anthropic / Gemini /
+  Antigravity member, or an OpenAI-gateway OAuth account claiming a model whose
+  name looks like an OpenAI-family model): the claiming platforms form one
+  candidate pool and the scheduler picks across them by the usual priority,
+  load and sticky-session rules. Requests that only the OpenAI gateway can serve
+  (`previous_response_id`, `/v1/responses/compact`, `/v1/responses/input_tokens`)
+  narrow the pool to OpenAI-gateway platforms.
+
+Explicit model routes always win over both.
 
 ## Admin Workflows
 
@@ -177,9 +199,9 @@ back to the client's format.
 - `/v1/messages` resolved to an `openai` target is gated by the group's
   `allow_messages_dispatch` switch (default off, returns 403). Grok and the CN
   providers do not need the switch.
-- Model choice still decides the platform: one request goes to one concrete
-  platform's pool (see Route Registry). Conversion does not balance a model
-  across platforms.
+- Model choice still decides the platform (see Route Registry). A model is only
+  balanced across platforms when several platforms claim it, as described in
+  "One model claimed by several platforms".
 
 Known lossy conversions:
 
@@ -190,7 +212,9 @@ Known lossy conversions:
   Anthropic-shaped upstreams, Chat upstreams receive at most 4, and Antigravity
   uses its own fixed stop sequences.
 - Stateful Responses features (`previous_response_id`, `store`) are not
-  supported on Anthropic, Antigravity or Gemini accounts.
+  supported on Anthropic or Antigravity accounts. Gemini accounts keep the
+  conversation state in the gateway cache, so `previous_response_id` works for
+  responses the same user and API key created through the gateway.
 - Audio input is not converted; `/v1/responses/compact`, `input_tokens` and the
   Responses WebSocket remain OpenAI-family only.
 

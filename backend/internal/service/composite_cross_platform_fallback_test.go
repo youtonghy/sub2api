@@ -36,12 +36,20 @@ func newFallbackTestResolver(ownership CompositeModelOwnership, enabled bool) *C
 	return resolver
 }
 
+// multiClaimOwnership 构造「同一模型被多个平台强声明」的归属：候选池为去重升序，
+// Platforms 保留认领账号的优先级顺序。
+func multiClaimOwnership(platforms ...string) CompositeModelOwnership {
+	return CompositeModelOwnership{
+		Matched:               true,
+		CandidatePlatforms:    normalizeCompositeCandidatePlatforms(platforms),
+		RequiredClaimStrength: CompositeClaimExplicit,
+		Platforms:             append([]string(nil), platforms...),
+	}
+}
+
 // Scenario: 开关开启时，多个 OpenAI 网关族平台认领同一模型 → 按优先级顺序解析首选平台并携带回退序列
 func TestCompositeRouteResolverCrossPlatformFallbackOrdersPlatforms(t *testing.T) {
-	resolver := newFallbackTestResolver(CompositeModelOwnership{
-		Ambiguous: true,
-		Platforms: []string{PlatformOpenAI, PlatformOpenCodeGo, PlatformDeepseek},
-	}, true)
+	resolver := newFallbackTestResolver(multiClaimOwnership(PlatformOpenAI, PlatformOpenCodeGo, PlatformDeepseek), true)
 
 	for _, endpoint := range []string{
 		CompositeRouteEndpointChatCompletions,
@@ -55,33 +63,38 @@ func TestCompositeRouteResolverCrossPlatformFallbackOrdersPlatforms(t *testing.T
 		require.Equal(t, PlatformOpenAI, decision.TargetPlatform)
 		require.Equal(t, "qwen4-max", decision.UpstreamModel)
 		require.Equal(t, []string{PlatformOpenCodeGo, PlatformDeepseek}, decision.FallbackPlatforms)
+		require.Empty(t, decision.CandidatePlatforms)
+		require.Equal(t, CompositeClaimExplicit, decision.RequiredClaimStrength)
 	}
 }
 
-// Scenario: 开关关闭时歧义模型保持原有不解析行为
-func TestCompositeRouteResolverCrossPlatformFallbackDisabledKeepsAmbiguity(t *testing.T) {
-	resolver := newFallbackTestResolver(CompositeModelOwnership{
-		Ambiguous: true,
-		Platforms: []string{PlatformOpenAI, PlatformOpenCodeGo},
-	}, false)
+// Scenario: 开关关闭（或未注入）时多平台认领交给上游账号池，不携带回退序列
+func TestCompositeRouteResolverCrossPlatformFallbackDisabledUsesAccountPool(t *testing.T) {
+	ownership := multiClaimOwnership(PlatformOpenAI, PlatformOpenCodeGo)
+	requirePool := func(decision CompositeRouteDecision) {
+		t.Helper()
+		require.True(t, decision.Matched)
+		require.Equal(t, CompositeRouteSourceAccountPool, decision.Source)
+		require.Empty(t, decision.TargetPlatform)
+		require.Empty(t, decision.FallbackPlatforms)
+		require.Equal(t, ownership.CandidatePlatforms, decision.CandidatePlatforms)
+	}
 
-	decision, err := resolver.Resolve(context.Background(), 7, "qwen4-max", CompositeRouteEndpointChatCompletions)
+	decision, err := newFallbackTestResolver(ownership, false).Resolve(context.Background(), 7, "qwen4-max", CompositeRouteEndpointChatCompletions)
 	require.NoError(t, err)
-	require.False(t, decision.Matched)
-	require.Empty(t, decision.FallbackPlatforms)
-	require.Equal(t, CompositeRouteReasonAmbiguous, decision.Reason)
+	requirePool(decision)
 
 	// 未注入开关读取函数等同关闭
 	unwired := NewCompositeRouteResolver(nil)
 	unwired.SetModelOwnershipResolver(func(context.Context, int64, string) (CompositeModelOwnership, error) {
-		return CompositeModelOwnership{Ambiguous: true, Platforms: []string{PlatformOpenAI, PlatformOpenCodeGo}}, nil
+		return ownership, nil
 	})
 	decision, err = unwired.Resolve(context.Background(), 7, "qwen4-max", CompositeRouteEndpointChatCompletions)
 	require.NoError(t, err)
-	require.False(t, decision.Matched)
+	requirePool(decision)
 }
 
-// Scenario: 序列含 grok、非 OpenAI 网关族平台或请求来自 Gemini 原生端点时不启用回退
+// Scenario: 序列含 grok、非 OpenAI 网关族平台或请求来自 Gemini 原生端点时不启用回退，交给账号池
 func TestCompositeRouteResolverCrossPlatformFallbackScope(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -92,31 +105,40 @@ func TestCompositeRouteResolverCrossPlatformFallbackScope(t *testing.T) {
 		{"anthropic member", []string{PlatformOpenAI, PlatformAnthropic}, CompositeRouteEndpointMessages},
 		{"gemini member", []string{PlatformGemini, PlatformOpenAI}, CompositeRouteEndpointChatCompletions},
 		{"gemini endpoint", []string{PlatformOpenAI, PlatformOpenCodeGo}, CompositeRouteEndpointGemini},
-		{"single platform list", []string{PlatformOpenAI}, CompositeRouteEndpointChatCompletions},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			resolver := newFallbackTestResolver(CompositeModelOwnership{Ambiguous: true, Platforms: tc.platforms}, true)
+			resolver := newFallbackTestResolver(multiClaimOwnership(tc.platforms...), true)
 			decision, err := resolver.Resolve(context.Background(), 7, "team-alias", tc.endpoint)
 			require.NoError(t, err)
-			require.False(t, decision.Matched)
+			require.True(t, decision.Matched)
+			require.Equal(t, CompositeRouteSourceAccountPool, decision.Source)
 			require.Empty(t, decision.FallbackPlatforms)
 		})
 	}
+
+	// 单平台认领不构成回退序列。
+	resolver := newFallbackTestResolver(CompositeModelOwnership{
+		TargetPlatform: PlatformOpenAI, Matched: true,
+	}, true)
+	decision, err := resolver.Resolve(context.Background(), 7, "team-alias", CompositeRouteEndpointChatCompletions)
+	require.NoError(t, err)
+	require.Equal(t, PlatformOpenAI, decision.TargetPlatform)
+	require.Empty(t, decision.FallbackPlatforms)
 }
 
-// Scenario: OAuth 歧义拒绝先于回退判断，开关开启也不改变
-func TestCompositeRouteResolverCrossPlatformFallbackKeepsOAuthRejection(t *testing.T) {
-	resolver := newFallbackTestResolver(CompositeModelOwnership{
-		Ambiguous:                 true,
-		OpenAIGatewayOAuthClaimed: true,
-		Platforms:                 []string{PlatformOpenAI, PlatformOpenCodeGo},
-	}, true)
+// Scenario: 含 OpenAI 网关 OAuth 声明且模型名兜底落在 OpenAI 网关族时不回退，交给账号池
+func TestCompositeRouteResolverCrossPlatformFallbackSkipsOAuthAmbiguity(t *testing.T) {
+	ownership := multiClaimOwnership(PlatformOpenAI, PlatformOpenCodeGo)
+	ownership.OpenAIGatewayOAuthClaimed = true
+	resolver := newFallbackTestResolver(ownership, true)
 
 	decision, err := resolver.Resolve(context.Background(), 7, "gpt-6-astra", CompositeRouteEndpointResponses)
 	require.NoError(t, err)
-	require.False(t, decision.Matched)
-	require.True(t, decision.OAuthAmbiguous())
+	require.True(t, decision.Matched)
+	require.False(t, decision.OAuthAmbiguous())
+	require.Equal(t, CompositeRouteSourceAccountPool, decision.Source)
+	require.Empty(t, decision.FallbackPlatforms)
 }
 
 // Scenario: 显式路由优先于跨平台回退
@@ -126,7 +148,7 @@ func TestCompositeRouteResolverCrossPlatformFallbackExplicitRouteWins(t *testing
 		TargetPlatform: PlatformOpenCodeGo, Enabled: true,
 	}}})
 	resolver.SetModelOwnershipResolver(func(context.Context, int64, string) (CompositeModelOwnership, error) {
-		return CompositeModelOwnership{Ambiguous: true, Platforms: []string{PlatformOpenAI, PlatformOpenCodeGo}}, nil
+		return multiClaimOwnership(PlatformOpenAI, PlatformOpenCodeGo), nil
 	})
 	resolver.SetCrossPlatformFallbackEnabled(func(context.Context) bool { return true })
 
@@ -141,16 +163,18 @@ func TestCompositeRouteResolverCrossPlatformFallbackExplicitRouteWins(t *testing
 // Scenario: 归属解析按仓储返回顺序（组内优先级 → 账号优先级）记录平台
 func TestResolveCompositeModelOwnershipRecordsPlatformsInPriorityOrder(t *testing.T) {
 	repo := &compositeOwnershipAccountRepo{accounts: []Account{
-		{ID: 1, Platform: PlatformOpenAI, Credentials: map[string]any{"model_mapping": map[string]any{"qwen4-max": "qwen-max"}}},
-		{ID: 2, Platform: PlatformOpenCodeGo, Credentials: map[string]any{"model_mapping": map[string]any{"qwen4-max": "qwen4-max"}}},
-		{ID: 3, Platform: PlatformOpenAI, Credentials: map[string]any{"model_mapping": map[string]any{"qwen4-max": "qwen-max"}}},
+		{ID: 1, Platform: PlatformOpenCodeGo, Credentials: map[string]any{"model_mapping": map[string]any{"qwen4-max": "qwen4-max"}}},
+		{ID: 2, Platform: PlatformOpenAI, Credentials: map[string]any{"model_mapping": map[string]any{"qwen4-max": "qwen-max"}}},
+		{ID: 3, Platform: PlatformOpenCodeGo, Credentials: map[string]any{"model_mapping": map[string]any{"qwen4-max": "qwen4-max"}}},
 	}}
 	svc := &GatewayService{accountRepo: repo}
 
 	ownership, err := svc.resolveCompositeModelOwnership(context.Background(), 7, "qwen4-max")
 	require.NoError(t, err)
-	require.True(t, ownership.Ambiguous)
-	require.Equal(t, []string{PlatformOpenAI, PlatformOpenCodeGo}, ownership.Platforms)
+	require.True(t, ownership.Matched)
+	require.False(t, ownership.Ambiguous)
+	require.Equal(t, []string{PlatformOpenAI, PlatformOpenCodeGo}, ownership.CandidatePlatforms)
+	require.Equal(t, []string{PlatformOpenCodeGo, PlatformOpenAI}, ownership.Platforms)
 }
 
 func TestCompositeFallbackPlatformContextHelpers(t *testing.T) {

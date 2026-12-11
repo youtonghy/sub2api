@@ -239,6 +239,11 @@ gateway:
   # Timeout for waiting upstream response headers (seconds)
   # 等待上游响应头超时时间（秒）
   response_header_timeout: 600
+  # Upstream hosts whose replayable JSON request bodies are gzip-compressed.
+  # Empty disables the feature. Exact hosts and "*.example.com" wildcards are supported.
+  # 需要 gzip 压缩上游 JSON 请求体的主机白名单（空=关闭）。
+  # 支持精确主机名和 "*.example.com" 通配。
+  upstream_gzip_request_hosts: []
   # OpenAI/Codex upstream response header timeout (seconds, 0=disabled)
   # OpenAI/Codex 等待上游响应头超时时间（秒，0=禁用本地响应头超时）
   openai_response_header_timeout: 0
@@ -278,6 +283,8 @@ gateway:
   # request_body_memory_budget_bytes: 1073741824
   # Individual socket read/write idle deadlines, not the entire SSE lifetime; 0 disables.
   # 上传单次读取、下游单次写入/flush 超时（秒），不会限制正常长流的总时长；0 禁用。
+  # Keep below the reverse proxy's `client_body_timeout` so the application's structured 408 is the one the client sees.
+  # 需低于反向代理的 `client_body_timeout`，确保客户端看到的是应用返回的结构化 408。
   request_body_read_timeout_seconds: 120
   downstream_write_timeout_seconds: 120
   # Pure-text endpoint body limit (embeddings and alpha/search), default 32 MiB.
@@ -628,12 +635,15 @@ gateway:
     # accounts of several OpenAI-gateway platforms (openai, opencode_go, kimi,
     # zhipu, deepseek, minimax, command_code, cline; not grok), try the platforms
     # in claiming-account priority order (group priority, then account priority)
-    # instead of rejecting the request. Explicit composite routes still win.
+    # instead of pooling them. When off (or for other platform mixes) the claiming
+    # platforms form one account pool scheduled by priority/load/sticky session.
+    # Explicit composite routes still win.
     # Initial value only: the admin setting "composite_cross_platform_fallback"
     # overrides it once saved and takes effect without restart.
     # composite 分组跨平台优先级回退：同一模型被多个 OpenAI 网关族平台（不含 grok）
     # 的账号精确映射时，按认领账号优先级依次尝试各平台，首选平台选号耗尽后改用下一个
-    # 平台，而非报错。显式路由优先。账号切换总次数仍受 gateway.max_account_switches 约束。
+    # 平台。关闭（或平台组合不符合条件）时，这些平台组成同一个账号池按优先级/负载/粘性
+    # 会话统一调度。显式路由优先。账号切换总次数仍受 gateway.max_account_switches 约束。
     # 此处仅为初始值；管理端保存设置后以设置为准，无需重启。
     cross_platform_fallback: false
     # Prefer the account whose session window resets soonest (use-it-or-lose-it).
