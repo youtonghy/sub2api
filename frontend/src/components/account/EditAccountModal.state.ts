@@ -42,11 +42,13 @@ import {
   defaultCNAdaptiveBaseUrls,
   defaultCNBaseUrl,
   defaultOpenCodeProtocolRules,
+  defaultProviderApiProtocol,
   defaultProviderProtocolRules,
   isCNProviderPlatform,
   isCustomGrokBaseUrl,
   isHeaderOverrideCapable,
   isMultiProtocolApiKeyPlatform,
+  parseOllamaMonthlyCreditUsd,
   parseOpenCodeGoProtocolRules,
   providerNativeProtocols,
   providerRoutesByModel,
@@ -145,6 +147,8 @@ export interface EditState {
   editOpenCodeGoProtocolRules: OpenCodeGoProtocolRule[]
   // 多协议供应商（国产厂商与走通用表单的供应商）的接入模式；OpenCode 用 editOpenCodeAccountMode。
   editAccountMode: string
+  /** Ollama Cloud credits 模式的月度信用额度（USD）输入；仅 credits 模式写入凭据 */
+  editOllamaMonthlyCreditUsd: string
   editOpenCodeAccountMode: OpenCodeAccountMode
   // 智谱团队版 Coding Plan：组织/项目 ID，写入 credentials 供额度探测切换团队端点
   editZhipuOrganization: string
@@ -188,6 +192,8 @@ export interface EditState {
   autoPause5hDisabled: boolean
   autoPause7dDisabled: boolean
   autoResetCreditEnabled: boolean
+  autoResetCredit5hSelected: boolean
+  autoResetCredit7dSelected: boolean
   autoResetCredit5hThreshold: NumInput
   autoResetCredit7dThreshold: NumInput
   upstreamBillingAutoProbeEnabled: boolean
@@ -247,6 +253,7 @@ export interface EditState {
   openaiAPIKeyResponsesWebSocketV2Mode: OpenAIWSMode
   codexCLIOnlyEnabled: boolean
   codexCLIOnlyAppServerEnabled: boolean
+  codexRequestCompressionEnabled: boolean
   codexFingerprintMode: CodexFingerprintMode
   codexImageToolMode: CodexImageToolMode
   anthropicPassthroughEnabled: boolean
@@ -288,6 +295,7 @@ export function createInitialEditState(): EditState {
     editApiProtocol: 'adaptive',
     editOpenCodeGoProtocolRules: cloneOpenCodeGoProtocolRules(),
     editAccountMode: 'payg',
+    editOllamaMonthlyCreditUsd: '60',
     editOpenCodeAccountMode: 'go',
     editZhipuOrganization: '',
     editZhipuProject: '',
@@ -326,6 +334,8 @@ export function createInitialEditState(): EditState {
     autoPause5hDisabled: false,
     autoPause7dDisabled: false,
     autoResetCreditEnabled: false,
+    autoResetCredit5hSelected: true,
+    autoResetCredit7dSelected: true,
     autoResetCredit5hThreshold: 100,
     autoResetCredit7dThreshold: 100,
     upstreamBillingAutoProbeEnabled: false,
@@ -375,6 +385,7 @@ export function createInitialEditState(): EditState {
     openaiAPIKeyResponsesWebSocketV2Mode: OPENAI_WS_MODE_OFF,
     codexCLIOnlyEnabled: false,
     codexCLIOnlyAppServerEnabled: false,
+    codexRequestCompressionEnabled: false,
     codexFingerprintMode: 'off',
     codexImageToolMode: 'inherit',
     anthropicPassthroughEnabled: false,
@@ -407,6 +418,12 @@ export const isGenericMultiProtocolAccount = (account: Account | null) =>
   isCNApiKeyAccount(account) &&
   !isCNProviderPlatform(account?.platform ?? '') &&
   account?.platform !== 'opencode_go'
+
+// Ollama Cloud credits 模式（月度美元信用池）：显示月度信用额度输入，隐藏并清除账号级停调阈值。
+export const isOllamaCreditsAccount = (state: Pick<EditState, 'editAccountMode'>, account: Account | null) =>
+  isGenericMultiProtocolAccount(account) &&
+  account?.platform === 'ollama_cloud' &&
+  state.editAccountMode === 'ollama_credits'
 
 export function cnPresetPlatformOf(account: Account | null): CnProviderPlatform {
   const platform = account?.platform
@@ -576,6 +593,9 @@ export function supportsAccountSchedulingThresholdOverridePlatform(platform: Acc
   if (!platform) return false
   return (SCHEDULING_THRESHOLD_PLATFORMS as readonly string[]).includes(platform)
 }
+
+const isValidAutoResetThreshold = (value: NumInput): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0.1 && value <= 100
 
 function normalizeAccountSchedulingThresholdOverride(value: unknown): number | null {
   if (value === null || value === undefined || value === '') {
@@ -911,6 +931,8 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
   s.autoPause5hDisabled = extra?.auto_pause_5h_disabled === true
   s.autoPause7dDisabled = extra?.auto_pause_7d_disabled === true
   s.autoResetCreditEnabled = extra?.auto_reset_credit_enabled === true
+  s.autoResetCredit5hSelected = extra?.auto_reset_credit_5h_disabled !== true
+  s.autoResetCredit7dSelected = extra?.auto_reset_credit_7d_disabled !== true
   s.autoResetCredit5hThreshold =
     typeof extra?.auto_reset_credit_5h_threshold === 'number' ? extra.auto_reset_credit_5h_threshold * 100 : 100
   s.autoResetCredit7dThreshold =
@@ -935,6 +957,7 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
   s.openaiAPIKeyResponsesWebSocketV2Mode = OPENAI_WS_MODE_OFF
   s.codexCLIOnlyEnabled = false
   s.codexCLIOnlyAppServerEnabled = false
+  s.codexRequestCompressionEnabled = false
   s.codexFingerprintMode = 'off'
   s.codexImageToolMode = 'inherit'
   s.anthropicPassthroughEnabled = false
@@ -987,6 +1010,7 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
     if (newAccount.type === 'oauth' || newAccount.type === 'setup-token') {
       s.codexCLIOnlyEnabled = extra?.codex_cli_only === true
       s.codexCLIOnlyAppServerEnabled = extra?.codex_cli_only_allow_app_server === true
+      s.codexRequestCompressionEnabled = extra?.codex_request_compression === true
     }
     if (newAccount.type === 'oauth') {
       const fpMode = extra?.codex_fingerprint_mode as string | undefined
@@ -1114,6 +1138,10 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
       } else {
         s.editAccountMode = resolveProviderAccountMode(newAccount.platform, apiCredentials.account_mode)
       }
+      if (newAccount.platform === 'ollama_cloud') {
+        const storedCredit = Number(apiCredentials.monthly_credit_usd)
+        s.editOllamaMonthlyCreditUsd = Number.isFinite(storedCredit) && storedCredit > 0 ? String(storedCredit) : '60'
+      }
       const storedProtocol = apiCredentials.api_protocol
       s.editApiProtocol =
         storedProtocol === 'adaptive' ||
@@ -1121,7 +1149,7 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
         storedProtocol === 'anthropic' ||
         storedProtocol === 'responses'
           ? storedProtocol
-          : 'chat_completions'
+          : defaultProviderApiProtocol(newAccount.platform)
       if (
         !cnSupportsNativeResponses(newAccount.platform, currentOpenCodeOrCNMode(s, newAccount)) &&
         s.editApiProtocol === 'responses'
@@ -1185,6 +1213,22 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
 
     // Load model mappings and detect mode
     Object.assign(s, loadModelRestrictionFromMapping(apiCredentials.model_mapping as Record<string, unknown> | undefined))
+    // Ollama Cloud 历史账号的白名单存在 extra.allowed_models：凭据里没有模型限制时回填到白名单。
+    const legacyAllowedModels = (newAccount.extra as Record<string, unknown> | undefined)?.allowed_models
+    if (
+      newAccount.platform === 'ollama_cloud' &&
+      s.allowedModels.length === 0 &&
+      s.modelMappings.length === 0 &&
+      Array.isArray(legacyAllowedModels)
+    ) {
+      const extraAllowed = legacyAllowedModels
+        .filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+        .map((item) => item.trim())
+      if (extraAllowed.length > 0) {
+        s.allowedModels = Array.from(new Set(extraAllowed))
+        s.modelRestrictionMode = 'whitelist'
+      }
+    }
 
     // Load pool mode
     s.poolModeEnabled = apiCredentials.pool_mode === true
@@ -1336,7 +1380,12 @@ function onApiProtocolChange(
       editBaseUrl: s.editAdaptiveBaseUrls[protocol] || defaultCNBaseUrl(account!.platform, mode, protocol)
     }
   }
-  return { ...s, editBaseUrl: defaultCNBaseUrl(account!.platform, mode, protocol) }
+  // 只替换空值或仍是旧协议默认值的端点，保留管理员填写的自定义地址。
+  const previousDefault = defaultCNBaseUrl(account!.platform, mode, previousProtocol)
+  if (!s.editBaseUrl.trim() || s.editBaseUrl.trim() === previousDefault) {
+    return { ...s, editBaseUrl: defaultCNBaseUrl(account!.platform, mode, protocol) }
+  }
+  return s
 }
 
 function refreshAdaptiveDefaults(
@@ -1380,7 +1429,11 @@ function onAccountModeChange(s: EditState, mode: string, previousMode: string, a
     const urls = refreshAdaptiveDefaults(next, account, adaptivePresetPlatformOf(account), previousMode, mode)
     return { ...next, editAdaptiveBaseUrls: urls, editBaseUrl: urls.chat_completions }
   }
-  return { ...next, editBaseUrl: defaultCNBaseUrl(platform, mode, next.editApiProtocol) }
+  const previousDefault = defaultCNBaseUrl(platform, previousMode, next.editApiProtocol)
+  if (!next.editBaseUrl.trim() || next.editBaseUrl.trim() === previousDefault) {
+    return { ...next, editBaseUrl: defaultCNBaseUrl(platform, mode, next.editApiProtocol) }
+  }
+  return next
 }
 
 function onOpenCodeAccountModeChange(
@@ -1459,11 +1512,23 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
   if (form.status !== 'active' && form.status !== 'inactive' && form.status !== 'error') {
     return fail(t('admin.accounts.pleaseSelectStatus'))
   }
-  if (s.autoResetCreditEnabled) {
-    const thresholds = [s.autoResetCredit5hThreshold, s.autoResetCredit7dThreshold]
-    if (thresholds.some((value) => !Number.isFinite(value) || (value as number) < 0.1 || (value as number) > 100)) {
+  const managesAutoResetCredit = account.platform === 'openai' && account.type === 'oauth' && !isSparkShadow
+  if (managesAutoResetCredit && s.autoResetCreditEnabled) {
+    if (!s.autoResetCredit5hSelected && !s.autoResetCredit7dSelected) {
+      return fail(t('admin.accounts.autoResetCredit.conditionRequired'))
+    }
+    if (
+      (s.autoResetCredit5hSelected && !isValidAutoResetThreshold(s.autoResetCredit5hThreshold)) ||
+      (s.autoResetCredit7dSelected && !isValidAutoResetThreshold(s.autoResetCredit7dThreshold))
+    ) {
       return fail(t('admin.accounts.autoResetCredit.thresholdInvalid'))
     }
+  }
+
+  const ollamaCredits = isOllamaCreditsAccount(s, account)
+  const ollamaMonthlyCreditUsd = ollamaCredits ? parseOllamaMonthlyCreditUsd(s.editOllamaMonthlyCreditUsd) : null
+  if (ollamaCredits && ollamaMonthlyCreditUsd === null) {
+    return fail(t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsdInvalid'))
   }
 
   const updatePayload: Record<string, unknown> = { ...form }
@@ -1517,6 +1582,15 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
       return
     }
     const current = normalizeAccountSchedulingThresholdOverride(currentCredentials[ACCOUNT_SCHEDULING_THRESHOLD_CREDENTIAL_KEY])
+    // credits 模式不按窗口阈值停调：切到 credits 时清除已保存的覆盖值。
+    if (ollamaCredits) {
+      if (current !== null) {
+        credentials[ACCOUNT_SCHEDULING_THRESHOLD_CREDENTIAL_KEY] = null
+      } else {
+        delete credentials[ACCOUNT_SCHEDULING_THRESHOLD_CREDENTIAL_KEY]
+      }
+      return
+    }
     if (!s.accountSchedulingThresholdOverrideEnabled) {
       if (current !== null) {
         credentials[ACCOUNT_SCHEDULING_THRESHOLD_CREDENTIAL_KEY] = null
@@ -1573,6 +1647,10 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
     if (isCNApiKeyAccount(account)) {
       const mode = currentOpenCodeOrCNMode(s, account)
       newCredentials.account_mode = mode
+      if (account.platform === 'ollama_cloud') {
+        if (ollamaMonthlyCreditUsd !== null) newCredentials.monthly_credit_usd = ollamaMonthlyCreditUsd
+        else delete newCredentials.monthly_credit_usd
+      }
       newCredentials.api_protocol = s.editApiProtocol
       if (s.editApiProtocol === 'adaptive') {
         const defaults = defaultCNAdaptiveBaseUrls(adaptivePresetPlatformOf(account), mode)
@@ -2034,6 +2112,7 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
     const currentExtra = (account.extra as Record<string, unknown>) || {}
     const newExtra: Record<string, unknown> = { ...currentExtra }
     const hadCodexCLIOnlyEnabled = currentExtra.codex_cli_only === true
+    const hadCodexRequestCompression = currentExtra.codex_request_compression === true
     if (account.type === 'oauth' || account.type === 'setup-token') {
       newExtra.openai_oauth_responses_websockets_v2_mode = s.openaiOAuthResponsesWebSocketV2Mode
       newExtra.openai_oauth_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(s.openaiOAuthResponsesWebSocketV2Mode)
@@ -2120,8 +2199,24 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
     }
     if (account.type === 'oauth' && !isSparkShadow) {
       newExtra.auto_reset_credit_enabled = s.autoResetCreditEnabled
-      newExtra.auto_reset_credit_5h_threshold = Number(s.autoResetCredit5hThreshold) / 100
-      newExtra.auto_reset_credit_7d_threshold = Number(s.autoResetCredit7dThreshold) / 100
+      newExtra.auto_reset_credit_5h_disabled = !s.autoResetCredit5hSelected
+      newExtra.auto_reset_credit_7d_disabled = !s.autoResetCredit7dSelected
+      // 草稿阈值无效（未选中的窗口不校验）时保留已保存的值，都无效则不落键。
+      const assignAutoResetThreshold = (
+        key: 'auto_reset_credit_5h_threshold' | 'auto_reset_credit_7d_threshold',
+        draft: NumInput
+      ) => {
+        const saved = account.extra?.[key]
+        if (isValidAutoResetThreshold(draft)) {
+          newExtra[key] = draft / 100
+        } else if (typeof saved === 'number' && isValidAutoResetThreshold(saved * 100)) {
+          newExtra[key] = saved
+        } else {
+          delete newExtra[key]
+        }
+      }
+      assignAutoResetThreshold('auto_reset_credit_5h_threshold', s.autoResetCredit5hThreshold)
+      assignAutoResetThreshold('auto_reset_credit_7d_threshold', s.autoResetCredit7dThreshold)
     }
     // 运行态只允许后端服务更新，账号编辑不得回写旧状态。
     delete newExtra.codex_auto_reset_credit_state
@@ -2158,6 +2253,14 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
       } else {
         delete newExtra.codex_cli_only_allow_app_server
       }
+      if (s.codexRequestCompressionEnabled) {
+        newExtra.codex_request_compression = true
+      } else if (hadCodexRequestCompression) {
+        // 关闭时显式写 false，确保已保存的值被清除
+        newExtra.codex_request_compression = false
+      } else {
+        delete newExtra.codex_request_compression
+      }
     }
 
     // 指纹收敛模式：默认 off（不写入）；device/session/full 是显式 opt-in，
@@ -2184,6 +2287,11 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
       delete newExtra.upstream_billing_probe_enabled
       delete newExtra.upstream_billing_rate_sync_enabled
       delete newExtra.upstream_billing_group_sync_enabled
+      if (account.platform === 'ollama_cloud' && !isOpenAIModelRestrictionDisabledFor(account.platform, s)) {
+        // 编辑弹窗统一通过 credentials.model_mapping 维护模型限制；清理历史 extra.allowed_models，
+        // 防止清空模型保存后被旧 extra.allowed_models 静默复活或绕过空清单拒绝。
+        delete newExtra.allowed_models
+      }
     }
     // Total quota
     if (s.editQuotaLimit != null && s.editQuotaLimit > 0) {
@@ -2246,6 +2354,17 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
       delete newExtra.upstream_request_id_header
     }
     updatePayload.extra = newExtra
+  }
+
+  // 自动重置额度的配置与运行态只属于 OpenAI OAuth 母账号，其他账号不回写这些键。
+  if (updatePayload.extra && typeof updatePayload.extra === 'object' && !managesAutoResetCredit) {
+    const sanitizedExtra = updatePayload.extra as Record<string, unknown>
+    delete sanitizedExtra.auto_reset_credit_enabled
+    delete sanitizedExtra.auto_reset_credit_5h_disabled
+    delete sanitizedExtra.auto_reset_credit_7d_disabled
+    delete sanitizedExtra.auto_reset_credit_5h_threshold
+    delete sanitizedExtra.auto_reset_credit_7d_threshold
+    delete sanitizedExtra.codex_auto_reset_credit_state
   }
 
   return { ok: true, payload: updatePayload }

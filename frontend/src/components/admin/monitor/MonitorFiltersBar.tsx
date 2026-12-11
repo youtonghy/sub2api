@@ -18,6 +18,7 @@ import {
   PROVIDER_MINIMAX,
   PROVIDER_OPENAI,
   PROVIDER_OPENCODE_GO,
+  PROVIDER_OLLAMA_CLOUD,
   PROVIDER_ZHIPU
 } from '@/constants/channelMonitor'
 import { useI18n } from '@/i18n/useI18n'
@@ -66,7 +67,8 @@ export default function MonitorFiltersBar({
     { value: PROVIDER_ZHIPU, label: t('monitorCommon.providers.zhipu') },
     { value: PROVIDER_DEEPSEEK, label: t('monitorCommon.providers.deepseek') },
     { value: PROVIDER_MINIMAX, label: t('monitorCommon.providers.minimax') },
-    { value: PROVIDER_OPENCODE_GO, label: t('monitorCommon.providers.opencode_go') }
+    { value: PROVIDER_OPENCODE_GO, label: t('monitorCommon.providers.opencode_go') },
+    { value: PROVIDER_OLLAMA_CLOUD, label: t('monitorCommon.providers.ollama_cloud') }
   ]
 
   const enabledFilterOptions = [

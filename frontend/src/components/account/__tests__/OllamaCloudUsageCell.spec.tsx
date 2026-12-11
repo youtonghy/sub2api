@@ -41,6 +41,7 @@ const lastBars = (count: number) => barProps.slice(-count)
 const usageState = (): OllamaCloudUsageState => ({
   account_id: 7,
   eligible: true,
+  mode: 'ollama_legacy',
   configured: true,
   auto_refresh_enabled: false,
   encryption_key_configured: true,
@@ -117,8 +118,75 @@ describe('OllamaCloudUsageCell', () => {
     expect(query.hasAttribute('data-tone')).toBe(false)
     expect(query.textContent).toContain('admin.accounts.usageWindow.activeQuery')
     expect(container.textContent).not.toContain('max')
-    expect(container.textContent).not.toContain('$0')
     expect(container.textContent).not.toContain('gpt-oss:120b-cloud')
+    // legacy 模式追加 balance 文本（不含信用池分母）。
+    expect(container.querySelector('[data-testid="ollama-cloud-balance"]')?.textContent).toBe(
+      'admin.accounts.ollamaCloud.balance: $0'
+    )
+  })
+
+  it('renders legacy 5h/7d window bars and skips the pool bar', () => {
+    const { container } = render(<OllamaCloudUsageCell account={account()} />)
+
+    expect(container.querySelector('[data-testid="ollama-cloud-monthly-pool"]')).toBeNull()
+    expect(barProps.map((bar) => bar.label)).toEqual(['5h', '7d'])
+    expect(container.querySelector('[data-testid="ollama-cloud-snapshot-time"]')).toBeNull()
+  })
+
+  it('renders the monthly pool bar for credits mode instead of window bars', () => {
+    const state = usageState()
+    state.mode = 'ollama_credits'
+    state.monthly_credit_usd = 60
+    state.snapshot!.data!.balance = '$12.00'
+
+    const { container } = render(<OllamaCloudUsageCell account={account(state)} />)
+
+    expect(container.querySelector('[data-testid="ollama-cloud-five-hour"]')).toBeNull()
+    expect(container.querySelector('[data-testid="ollama-cloud-seven-day"]')).toBeNull()
+    expect(barProps).toHaveLength(1)
+    // (60 - 12) / 60 = 80%
+    expect(barProps[0]).toMatchObject({
+      label: 'admin.accounts.ollamaCloud.monthlyPoolShort',
+      utilization: 80,
+      color: 'amber'
+    })
+    expect(container.querySelector('[data-testid="ollama-cloud-balance"]')?.textContent).toBe(
+      'admin.accounts.ollamaCloud.balance: $12.00 / $60'
+    )
+    expect(container.querySelector('[data-testid="ollama-cloud-snapshot-time"]')?.textContent).toContain(
+      'admin.accounts.ollamaCloud.updatedAt'
+    )
+  })
+
+  it('falls back to the raw balance text when the credits pool is missing', () => {
+    const state = usageState()
+    state.mode = 'ollama_credits'
+    state.snapshot!.data!.balance = '$12.00'
+
+    const { container } = render(<OllamaCloudUsageCell account={account(state)} />)
+
+    expect(container.querySelector('[data-testid="ollama-cloud-monthly-pool"]')).toBeNull()
+    expect(container.querySelector('[data-testid="ollama-cloud-balance"]')?.textContent).toBe(
+      'admin.accounts.ollamaCloud.balance: $12.00'
+    )
+  })
+
+  it('rejects ambiguous compound balance strings while accepting negative USD balances', () => {
+    const compound = usageState()
+    compound.mode = 'ollama_credits'
+    compound.monthly_credit_usd = 60
+    compound.snapshot!.data!.balance = '$9.50 / $20.00'
+    render(<OllamaCloudUsageCell account={account(compound)} />)
+    expect(barProps).toHaveLength(0)
+    cleanup()
+
+    const negative = usageState()
+    negative.mode = 'ollama_credits'
+    negative.monthly_credit_usd = 60
+    negative.snapshot!.data!.balance = '-$1.50'
+    render(<OllamaCloudUsageCell account={account(negative)} />)
+    expect(barProps).toHaveLength(1)
+    expect(barProps[0].utilization).toBe(100)
   })
 
   it('reacts to an account snapshot update', () => {
@@ -155,5 +223,28 @@ describe('OllamaCloudUsageCell', () => {
     const { container } = render(<OllamaCloudUsageCell account={account(state)} />)
 
     expect(container.querySelector('[data-testid="ollama-cloud-usage-query"]')).toBeNull()
+  })
+
+  it('explains an ineligible account via the backend reason code', () => {
+    const state = usageState()
+    state.eligible = false
+    state.eligible_reason = 'unsupported_base_url'
+    state.snapshot = undefined
+
+    const { container } = render(<OllamaCloudUsageCell account={account(state)} />)
+
+    const hint = container.querySelector('[data-testid="ollama-cloud-usage-ineligible"]')!
+    expect(hint.textContent).toBe('admin.accounts.ollamaCloud.eligibleReason.unsupported_base_url')
+    expect(hint.getAttribute('title')).toBe('admin.accounts.ollamaCloud.eligibleReason.unsupported_base_url')
+  })
+
+  it('keeps the dash placeholder when no state is available', () => {
+    const { container } = render(
+      <OllamaCloudUsageCell account={account(null as unknown as OllamaCloudUsageState)} />
+    )
+
+    expect(container.querySelector('[data-testid="ollama-cloud-usage-ineligible"]')).toBeNull()
+    expect(container.querySelector('[data-testid="ollama-cloud-usage-cell"]')).toBeNull()
+    expect(container.querySelector('span')?.classList.contains(shared.dash)).toBe(true)
   })
 })

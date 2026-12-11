@@ -296,6 +296,9 @@ export default function AccountUsageCell({
     // Gemini: we can always compute local usage windows from DB logs (simulated quotas).
     // 第三方上游 API Key 没有模拟配额，按普通 Key 账号展示今日统计与额度进度条。
     if (account.platform === 'gemini') return !isGeminiThirdPartyApiKey
+    // Ollama Cloud（apikey）：不进本分支，由下方 Key 账号分支渲染 OllamaCloudUsageCell
+    //（数据随账号 payload 下发 + 专用刷新端点，还带今日统计行）。
+    if (account.platform === 'ollama_cloud' && account.type === 'apikey') return false
     // 多协议 API Key 供应商：apikey 账号也有滚动用量窗口（coding plan / 订阅）或余额，
     // 由 CNProviderQuotaCell / CNProviderBalanceCell 自行探测与展示。
     if (isMultiProtocolApiKeyPlatform(account.platform)) return true
@@ -1677,7 +1680,9 @@ export default function AccountUsageCell({
       ) : (
         // Key/Bedrock accounts: show today stats + optional quota bars
         <div className={styles.stack}>
-          {account.ollama_cloud_usage?.eligible ? (
+          {/* 按 state 存在与否挂载（不再要求 eligible）：ollama_cloud 本体平台不合格时后端也下发
+              state（带 eligible_reason），由单元格展示可解释提示；宿主平台仍是仅 eligible 下发。 */}
+          {account.ollama_cloud_usage ? (
             <OllamaCloudUsageCell account={account} onUpdated={handleOllamaCloudUsageUpdated} />
           ) : // 与上方 CN 分支结构对齐：Ollama 与 OpenCode 用量身份互斥（基址 host 不同），
           // 互斥分支提供结构性保证，不改变实际渲染结果。
@@ -1694,7 +1699,7 @@ export default function AccountUsageCell({
           {!todayStats &&
           !todayStatsLoading &&
           !hasApiKeyQuota &&
-          !account.ollama_cloud_usage?.eligible &&
+          !account.ollama_cloud_usage &&
           !account.opencode_go_usage?.eligible
             ? dash
             : null}

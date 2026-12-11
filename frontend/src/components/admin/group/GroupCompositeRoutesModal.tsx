@@ -106,6 +106,8 @@ export default function GroupCompositeRoutesModal({ show, group, onClose }: Grou
   }
   const sourceLabel = (source: string) => {
     if (source === 'route') return t('admin.groups.compositeRoutes.sources.route')
+    if (source === 'account_model') return t('admin.groups.compositeRoutes.sources.accountModel')
+    if (source === 'account_pool') return t('admin.groups.compositeRoutes.sources.accountPool')
     if (source === 'detector') return t('admin.groups.compositeRoutes.sources.detector')
     return source || '—'
   }
@@ -512,11 +514,19 @@ export default function GroupCompositeRoutesModal({ show, group, onClose }: Grou
                   </div>
                   {previewDecision.matched ? (
                     <div className={styles.decisionBody}>
-                      <div>
-                        {t('admin.groups.compositeRoutes.targetPlatform')}: {formatPlatform(previewDecision.target_platform)}
-                      </div>
+                      {previewDecision.candidate_platforms?.length ? (
+                        <div>
+                          {t('admin.groups.compositeRoutes.candidatePlatforms')}:{' '}
+                          {previewDecision.candidate_platforms.map((p) => formatPlatform(p)).join(', ')}
+                        </div>
+                      ) : (
+                        <div>
+                          {t('admin.groups.compositeRoutes.targetPlatform')}: {formatPlatform(previewDecision.target_platform)}
+                        </div>
+                      )}
                       <div className={styles.breakAll}>
-                        {t('admin.groups.compositeRoutes.upstreamModel')}: {previewDecision.upstream_model}
+                        {t('admin.groups.compositeRoutes.upstreamModel')}:{' '}
+                        {previewDecision.upstream_model || previewDecision.public_model}
                       </div>
                     </div>
                   ) : (

@@ -551,6 +551,55 @@ describe('EditAccountModal', () => {
     })
   })
 
+  it('edits the Ollama Cloud monthly credit in credits mode', async () => {
+    const account = buildAccount()
+    account.platform = 'ollama_cloud'
+    account.credentials = {
+      api_key: 'sk-ollama',
+      account_mode: 'ollama_credits',
+      api_protocol: 'chat_completions',
+      base_url: 'https://ollama.com/v1',
+      monthly_credit_usd: 60
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    const input = wrapper.get<HTMLInputElement>('[data-testid="edit-ollama-monthly-credit-usd"]')
+    expect(input.value).toBe('60')
+    await wrapper.setValue(input, '300')
+    await wrapper.submit()
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).toMatchObject({
+      account_mode: 'ollama_credits',
+      monthly_credit_usd: 300
+    })
+  })
+
+  it('drops the Ollama Cloud monthly credit in legacy mode', async () => {
+    const account = buildAccount()
+    account.platform = 'ollama_cloud'
+    account.credentials = {
+      api_key: 'sk-ollama',
+      account_mode: 'ollama_legacy',
+      api_protocol: 'chat_completions',
+      base_url: 'https://ollama.com/v1',
+      monthly_credit_usd: 60
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    expect(wrapper.q('[data-testid="edit-ollama-monthly-credit-usd"]')).toBeNull()
+    await wrapper.submit()
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(credentials).toMatchObject({ account_mode: 'ollama_legacy' })
+    expect(credentials).not.toHaveProperty('monthly_credit_usd')
+  })
+
   it('treats a legacy OpenCode account without account_mode as GO', async () => {
     const account = buildAccount()
     account.platform = 'opencode_go'
@@ -1044,6 +1093,49 @@ describe('EditAccountModal', () => {
     const extra = updateAccountMock.mock.calls[0]?.[1]?.extra
     expect(extra).not.toHaveProperty('openai_force_fast')
     expect(extra?.openai_force_ultrafast).toBe(true)
+  })
+
+  it('loads the Codex request compression toggle and writes false when it is cleared', async () => {
+    const account = buildAccount()
+    account.type = 'oauth'
+    account.extra = { codex_request_compression: true }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="edit-codex-request-compression-toggle"]')
+    expect(isChecked(toggle)).toBe(true)
+
+    await wrapper.click(toggle)
+    await wrapper.submit()
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_request_compression).toBe(false)
+  })
+
+  it('submits the Codex request compression toggle when switched on', async () => {
+    const account = buildAccount()
+    account.type = 'oauth'
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="edit-codex-request-compression-toggle"]')
+    expect(isChecked(toggle)).toBe(false)
+
+    await wrapper.click(toggle)
+    await wrapper.submit()
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_request_compression).toBe(true)
+  })
+
+  it('omits the Codex request compression toggle for OpenAI API key accounts', () => {
+    const account = buildAccount()
+    account.type = 'apikey'
+    const wrapper = mountModal(account)
+
+    expect(wrapper.q('[data-testid="edit-codex-request-compression-toggle"]')).toBeNull()
   })
 
   it('writes the upstream request id header into extra only when it changes', async () => {
@@ -1972,6 +2064,8 @@ describe('EditAccountModal OpenAI 自动使用重置卡', () => {
     expect(parent.q('[data-testid="auto-reset-credit-settings"]')).not.toBeNull()
     expect(parent.get<HTMLInputElement>('[data-testid="auto-reset-credit-5h-threshold"]').value).toBe('100')
     expect(parent.get<HTMLInputElement>('[data-testid="auto-reset-credit-7d-threshold"]').value).toBe('100')
+    expect(isChecked(parent.get('[data-testid="auto-reset-credit-5h-condition"]'))).toBe(true)
+    expect(isChecked(parent.get('[data-testid="auto-reset-credit-7d-condition"]'))).toBe(true)
     expect(parent.get('[data-testid="auto-reset-credit-5h-threshold"]')).toBeDisabled()
     parent.unmount()
 
@@ -2003,10 +2097,41 @@ describe('EditAccountModal OpenAI 自动使用重置卡', () => {
     const extra = updateAccountMock.mock.calls[0]?.[1]?.extra
     expect(extra).toMatchObject({
       auto_reset_credit_enabled: true,
+      auto_reset_credit_5h_disabled: false,
+      auto_reset_credit_7d_disabled: false,
       auto_reset_credit_5h_threshold: 0.755,
       auto_reset_credit_7d_threshold: 0.92
     })
     expect(extra).not.toHaveProperty('codex_auto_reset_credit_state')
+    wrapper.unmount()
+  })
+
+  it('只选择 7d 时保存触发条件并禁用 5h 阈值', async () => {
+    const account = buildOpenAIOAuthParentAccount()
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await wrapper.click('[data-testid="auto-reset-credit-enabled"]')
+    await wrapper.click('[data-testid="auto-reset-credit-5h-condition"]')
+    expect(wrapper.get('[data-testid="auto-reset-credit-5h-threshold"]')).toBeDisabled()
+    expect(wrapper.get('[data-testid="auto-reset-credit-7d-threshold"]')).not.toBeDisabled()
+    await wrapper.submit()
+
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).toMatchObject({
+      auto_reset_credit_enabled: true,
+      auto_reset_credit_5h_disabled: true,
+      auto_reset_credit_7d_disabled: false,
+      auto_reset_credit_7d_threshold: 1
+    })
+    wrapper.unmount()
+  })
+
+  it('开启后不能取消所有触发条件', async () => {
+    const wrapper = mountModal(buildOpenAIOAuthParentAccount())
+    await wrapper.click('[data-testid="auto-reset-credit-enabled"]')
+    await wrapper.click('[data-testid="auto-reset-credit-5h-condition"]')
+    await wrapper.click('[data-testid="auto-reset-credit-7d-condition"]')
+    await wrapper.submit()
+    expect(updateAccountMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -2017,6 +2142,94 @@ describe('EditAccountModal OpenAI 自动使用重置卡', () => {
     await wrapper.submit()
     expect(updateAccountMock).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  it('取消勾选 5h 时忽略已禁用的 5h 无效草稿并保留原有阈值', async () => {
+    const account = buildOpenAIOAuthParentAccount()
+    account.extra = {
+      auto_reset_credit_enabled: true,
+      auto_reset_credit_5h_threshold: 0.85,
+      auto_reset_credit_7d_threshold: 0.95
+    }
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await wrapper.setValue('[data-testid="auto-reset-credit-5h-threshold"]', '0')
+    await wrapper.click('[data-testid="auto-reset-credit-5h-condition"]')
+    await wrapper.setValue('[data-testid="auto-reset-credit-7d-threshold"]', '100')
+    await wrapper.submit()
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).toMatchObject({
+      auto_reset_credit_enabled: true,
+      auto_reset_credit_5h_disabled: true,
+      auto_reset_credit_7d_disabled: false,
+      auto_reset_credit_5h_threshold: 0.85,
+      auto_reset_credit_7d_threshold: 1
+    })
+    wrapper.unmount()
+  })
+
+  it('无历史阈值时取消勾选 5h 省略无效草稿，关闭总开关允许保存且切换账号同步勾选态', async () => {
+    const account = buildOpenAIOAuthParentAccount()
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await wrapper.click('[data-testid="auto-reset-credit-enabled"]')
+    await wrapper.setValue('[data-testid="auto-reset-credit-5h-threshold"]', '0')
+    await wrapper.click('[data-testid="auto-reset-credit-5h-condition"]')
+    await wrapper.submit()
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const firstExtra = updateAccountMock.mock.calls[0]?.[1]?.extra
+    expect(firstExtra).toMatchObject({
+      auto_reset_credit_enabled: true,
+      auto_reset_credit_5h_disabled: true,
+      auto_reset_credit_7d_disabled: false,
+      auto_reset_credit_7d_threshold: 1
+    })
+    expect(firstExtra).not.toHaveProperty('auto_reset_credit_5h_threshold')
+
+    // 关闭总开关后即使双条件都取消勾选也允许保存
+    await wrapper.click('[data-testid="auto-reset-credit-7d-condition"]')
+    await wrapper.click('[data-testid="auto-reset-credit-enabled"]')
+    await wrapper.submit()
+    expect(updateAccountMock).toHaveBeenCalledTimes(2)
+    expect(updateAccountMock.mock.calls[1]?.[1]?.extra).toMatchObject({
+      auto_reset_credit_enabled: false,
+      auto_reset_credit_5h_disabled: true,
+      auto_reset_credit_7d_disabled: true
+    })
+
+    // 切换回无 *_disabled 字段的存量账号时默认双选
+    await wrapper.setProps({ account: { ...buildOpenAIOAuthParentAccount(), id: 88, extra: {} } })
+    expect(isChecked(wrapper.get('[data-testid="auto-reset-credit-5h-condition"]'))).toBe(true)
+    expect(isChecked(wrapper.get('[data-testid="auto-reset-credit-7d-condition"]'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('非 OpenAI OAuth 母账号即使残留历史自动用卡脏字段也不阻塞提交且剥离脏键', async () => {
+    for (const account of [buildAccount(), buildOpenAISparkShadowAccount()]) {
+      updateAccountMock.mockReset().mockResolvedValue(account)
+      account.extra = {
+        ...account.extra,
+        auto_reset_credit_enabled: true,
+        auto_reset_credit_5h_disabled: true,
+        auto_reset_credit_7d_disabled: true,
+        auto_reset_credit_5h_threshold: 0.8,
+        auto_reset_credit_7d_threshold: 0.9,
+        codex_auto_reset_credit_state: { status: 'available', available_count: 1 }
+      }
+      const wrapper = mountModal(account)
+      await wrapper.submit()
+      expect(updateAccountMock).toHaveBeenCalledTimes(1)
+      const submittedExtra = updateAccountMock.mock.calls[0]?.[1]?.extra
+      expect(submittedExtra).not.toHaveProperty('auto_reset_credit_enabled')
+      expect(submittedExtra).not.toHaveProperty('auto_reset_credit_5h_disabled')
+      expect(submittedExtra).not.toHaveProperty('auto_reset_credit_7d_disabled')
+      expect(submittedExtra).not.toHaveProperty('auto_reset_credit_5h_threshold')
+      expect(submittedExtra).not.toHaveProperty('auto_reset_credit_7d_threshold')
+      expect(submittedExtra).not.toHaveProperty('codex_auto_reset_credit_state')
+      wrapper.unmount()
+    }
   })
 })
 
@@ -2216,6 +2429,92 @@ describe('EditAccountModal OpenAI passthrough model filter', () => {
 
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('openai_passthrough_model_filter')
     expect(updateAccountMock.mock.calls[0]?.[1]?.credentials.model_mapping).toEqual(account.credentials.model_mapping)
+    wrapper.unmount()
+  })
+})
+
+describe('EditAccountModal ollama_cloud regressions', () => {
+  beforeEach(() => {
+    resetPlatformCatalog()
+    authIsSimpleMode.value = true
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+  })
+
+  it('defaults missing api_protocol to adaptive and loads extra.allowed_models whitelist', async () => {
+    const account = {
+      ...buildAccount(),
+      platform: 'ollama_cloud',
+      type: 'apikey',
+      credentials: {
+        api_key: 'sk-ollama',
+        account_mode: 'ollama_legacy'
+      },
+      extra: {
+        allowed_models: ['qwen3.5:397b', 'gpt-oss:120b']
+      }
+    } as any
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+
+    expect(wrapper.get('[data-testid="model-whitelist-value"]').textContent).toBe('qwen3.5:397b,gpt-oss:120b')
+
+    await wrapper.submit()
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const payload = updateAccountMock.mock.calls[0]?.[1]
+    expect(payload?.credentials).toMatchObject({
+      account_mode: 'ollama_legacy',
+      api_protocol: 'adaptive',
+      base_url: 'https://ollama.com/v1',
+      model_mapping: {
+        'qwen3.5:397b': 'qwen3.5:397b',
+        'gpt-oss:120b': 'gpt-oss:120b'
+      },
+      api_base_urls: {
+        chat_completions: 'https://ollama.com/v1',
+        responses: 'https://ollama.com/v1',
+        anthropic: 'https://ollama.com'
+      }
+    })
+    expect(payload?.extra?.allowed_models).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('preserves custom base_url in chat_completions protocol and clears threshold override when switching to credits', async () => {
+    const account = {
+      ...buildAccount(),
+      platform: 'ollama_cloud',
+      type: 'apikey',
+      credentials: {
+        api_key: 'sk-ollama',
+        account_mode: 'ollama_legacy',
+        api_protocol: 'chat_completions',
+        base_url: 'https://ollama-relay.internal/v1',
+        account_scheduling_threshold: 85,
+        model_mapping: { 'qwen3.5:397b': 'qwen3.5:397b' }
+      },
+      extra: {}
+    } as any
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+
+    const creditsBtn = Array.from(
+      wrapper.get('[data-testid="edit-generic-account-mode"]').querySelectorAll('button')
+    ).find((btn) => btn.textContent?.includes('admin.accounts.ollamaCloud.accountMode.credits'))
+    expect(creditsBtn).toBeDefined()
+    await wrapper.click(creditsBtn!)
+    await flushPromises()
+    expect(wrapper.q('[data-testid="account-scheduling-threshold-section"]')).toBeNull()
+
+    await wrapper.submit()
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).toMatchObject({
+      account_mode: 'ollama_credits',
+      api_protocol: 'chat_completions',
+      base_url: 'https://ollama-relay.internal/v1',
+      monthly_credit_usd: 60,
+      account_scheduling_threshold: null
+    })
     wrapper.unmount()
   })
 })

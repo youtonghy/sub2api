@@ -59,7 +59,9 @@ describe('channel monitor Grok provider', () => {
 
     expect(PROVIDERS).toContain(PROVIDER_GROK)
     const providerButtons = screen.getAllByTestId(/^monitor-provider-/).filter((el) => el.tagName === 'BUTTON')
-    expect(providerButtons).toHaveLength(10)
+    // 与后端 provider 取值一一对应：openai / anthropic / gemini / grok / antigravity /
+    // kimi / zhipu / deepseek / minimax / opencode_go / ollama_cloud。
+    expect(providerButtons).toHaveLength(11)
     // Vue 版断言父元素的 grid-cols-2 / sm:grid-cols-4 类名；React 版的两列 / 四列网格在 CSS Module 中，这里只断言同一网格容器
     expect(providerButtons.every((button) => button.parentElement === screen.getByTestId('monitor-provider-grid'))).toBe(true)
 

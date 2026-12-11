@@ -66,21 +66,29 @@ function emptyRow(p: PlatformQuotaPlatform): QuotaRow {
 }
 
 function normalize(items: PlatformQuotaItem[]): QuotaRow[] {
-  const byPlatform = new Map<PlatformQuotaPlatform, PlatformQuotaItem>()
+  const byPlatform = new Map<string, PlatformQuotaItem>()
   for (const it of items) byPlatform.set(it.platform, it)
-  return platformQuotaPlatforms().map((p) => {
-    const it = byPlatform.get(p)
-    if (!it) return emptyRow(p)
-    return {
-      platform: p,
-      daily_limit_usd: toInputValue(it.daily_limit_usd),
-      weekly_limit_usd: toInputValue(it.weekly_limit_usd),
-      monthly_limit_usd: toInputValue(it.monthly_limit_usd),
-      daily_usage_usd: it.daily_usage_usd ?? 0,
-      weekly_usage_usd: it.weekly_usage_usd ?? 0,
-      monthly_usage_usd: it.monthly_usage_usd ?? 0
-    }
+  const toRow = (platform: PlatformQuotaPlatform, it: PlatformQuotaItem): QuotaRow => ({
+    platform,
+    daily_limit_usd: toInputValue(it.daily_limit_usd),
+    weekly_limit_usd: toInputValue(it.weekly_limit_usd),
+    monthly_limit_usd: toInputValue(it.monthly_limit_usd),
+    daily_usage_usd: it.daily_usage_usd ?? 0,
+    weekly_usage_usd: it.weekly_usage_usd ?? 0,
+    monthly_usage_usd: it.monthly_usage_usd ?? 0
   })
+  const platforms = platformQuotaPlatforms()
+  const rows = platforms.map((p) => {
+    const it = byPlatform.get(p)
+    return it ? toRow(p, it) : emptyRow(p)
+  })
+  // 保留响应中前端未收录（后端新加）的平台行。保存是整体替换语义：丢弃这些行，
+  // 管理员不做任何修改直接保存也会软删其配额（限额 fail-open）。
+  for (const it of items) {
+    if (platforms.includes(it.platform)) continue
+    rows.push(toRow(it.platform, it))
+  }
+  return rows
 }
 
 function formatUsage(n: number): string {

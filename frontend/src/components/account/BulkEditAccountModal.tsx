@@ -651,6 +651,15 @@ export default function BulkEditAccountModal({
       const baseUrlValue = form.baseUrl.trim()
       if (baseUrlValue) {
         credentials.base_url = baseUrlValue
+        // 全部为 Ollama Cloud 账号时同步各协议端点（anthropic 档不带 /v1，后端按协议拼接）。
+        if (targetSelectedPlatforms.length > 0 && targetSelectedPlatforms.every((p) => p === 'ollama_cloud')) {
+          const anthropicBase = baseUrlValue.replace(/\/v1\/?$/, '') || baseUrlValue
+          credentials.api_base_urls = {
+            chat_completions: baseUrlValue,
+            responses: baseUrlValue,
+            anthropic: anthropicBase
+          }
+        }
         credentialsChanged = true
       }
     }
@@ -722,6 +731,10 @@ export default function BulkEditAccountModal({
         const modelMapping = buildModelMappingObject()
         credentials.model_mapping = modelMapping ?? {}
         credentialsChanged = true
+      }
+      // 模型限制统一写入 credentials.model_mapping；清理 Ollama Cloud 历史 extra.allowed_models。
+      if (targetSelectedPlatforms.includes('ollama_cloud')) {
+        ensureExtra().allowed_models = null
       }
     }
 

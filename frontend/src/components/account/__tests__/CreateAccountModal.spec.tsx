@@ -564,6 +564,36 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(screen.queryByTestId('create-openai-flatten-namespaces-toggle')).toBeNull()
   })
 
+  it('shows the Codex request compression toggle only for OpenAI OAuth accounts', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+
+    expect(screen.queryByTestId('create-codex-request-compression-toggle')).not.toBeNull()
+
+    await selectButtonByText(wrapper, 'API Key')
+    expect(screen.queryByTestId('create-codex-request-compression-toggle')).toBeNull()
+  })
+
+  it('sends Codex request compression only after the toggle is enabled', async () => {
+    await openCodexImportStep()
+    await click(screen.getByTestId('import-codex-session'))
+    await flushPromises()
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('codex_request_compression')
+
+    cleanup()
+    importCodexSessionMock.mockClear()
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await clickToggle('create-codex-request-compression-toggle')
+    await setValue(textInput(wrapper), 'Codex import')
+    await submit(wrapper)
+    await flushPromises()
+    await click(screen.getByTestId('import-codex-session'))
+    await flushPromises()
+
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_request_compression).toBe(true)
+  })
+
   it('enables upstream billing probes by default for new OpenAI API key accounts', async () => {
     await submitApiKeyAccount('openai')
 
@@ -833,7 +863,8 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
         .getAllByRole('radio')
         .map((radio) => radio.textContent?.trim())
     expect(labels('platform-row-cn')).toEqual(['Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax'])
-    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline'])
+    // Ollama Cloud 有专属表单（双额度模式），只出现一次，不再由平台清单另外生成通用卡片。
+    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'Ollama'])
   })
 
   it('creates a Cline account without an account type and with only the Chat Completions endpoint', async () => {
@@ -1268,5 +1299,139 @@ describe('CreateAccountModal Grok account types', () => {
 
     expect(flowStub.props?.showEmailPasswordOption).toBe(false)
     expect(flowStub.props?.showSsoOption).toBe(true)
+  })
+})
+
+describe('CreateAccountModal Ollama Cloud protocol and quota mode', () => {
+  beforeEach(() => {
+    createAccountMock.mockReset().mockResolvedValue({ id: 42, platform: 'ollama_cloud', type: 'apikey' })
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const inputValue = (testId: string) => screen.getByTestId<HTMLInputElement>(testId).value
+
+  async function fillAndSubmit(wrapper: Wrapper, name: string) {
+    await setValue(textInput(wrapper), name)
+    await setValue(passwordInput(wrapper), 'sk-ollama')
+    await submit(wrapper)
+    await flushPromises()
+  }
+
+  it('shows the protocol selector with adaptive defaults when Ollama Cloud is selected', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Ollama')
+
+    // 协议选择器出现且默认 adaptive（adaptive 区渲染三个原生端点输入框）
+    const adaptive = Array.from(wrapper.container.querySelectorAll('[role="radio"]')).find((radio) =>
+      radio.textContent?.includes('admin.accounts.cnProviders.apiProtocol.adaptive')
+    )
+    expect(adaptive?.getAttribute('aria-checked')).toBe('true')
+    expect(inputValue('cn-adaptive-base-url-chat_completions')).toBe('https://ollama.com/v1')
+    // anthropic 端点预设不带 /v1（/v1/v1 静默 404 坑）
+    expect(inputValue('cn-adaptive-base-url-anthropic')).toBe('https://ollama.com')
+    expect(inputValue('cn-adaptive-base-url-responses')).toBe('https://ollama.com/v1')
+  })
+
+  it('submits adaptive ollama_cloud credentials with api_protocol and api_base_urls', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Ollama')
+    await fillAndSubmit(wrapper, 'ollama cloud')
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({ platform: 'ollama_cloud', type: 'apikey' })
+    const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
+    expect(credentials).toMatchObject({
+      account_mode: 'ollama_legacy',
+      api_protocol: 'adaptive',
+      base_url: 'https://ollama.com/v1',
+      api_base_urls: {
+        chat_completions: 'https://ollama.com/v1',
+        anthropic: 'https://ollama.com',
+        responses: 'https://ollama.com/v1'
+      }
+    })
+    expect(credentials).not.toHaveProperty('monthly_credit_usd')
+    // 默认预填平台已定价模型白名单，对齐后端 validateOllamaCloudAccountModelPricingGate 门禁
+    expect(Object.keys(credentials?.model_mapping as Record<string, string>).length).toBeGreaterThan(0)
+  })
+
+  it('prefills the locked anthropic protocol endpoint without the /v1 suffix', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Ollama')
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.apiProtocol.anthropic')
+
+    const baseUrlInput = Array.from(
+      wrapper.container.querySelectorAll<HTMLInputElement>('form#create-account-form input[type="text"]')
+    ).find((input) => input.value.startsWith('https://ollama.com'))
+    expect(baseUrlInput?.value).toBe('https://ollama.com')
+  })
+
+  it('submits ollama_credits mode with the monthly credit amount', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Ollama')
+    await selectButtonByText(wrapper, 'admin.accounts.ollamaCloud.accountMode.credits')
+    await fillAndSubmit(wrapper, 'ollama credits')
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials).toMatchObject({
+      account_mode: 'ollama_credits',
+      api_protocol: 'adaptive',
+      monthly_credit_usd: 60
+    })
+  })
+
+  it('rejects ollama_credits mode without a positive monthly credit', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Ollama')
+    await selectButtonByText(wrapper, 'admin.accounts.ollamaCloud.accountMode.credits')
+    await setValue(screen.getByTestId('ollama-monthly-credit-usd'), '0')
+    await fillAndSubmit(wrapper, 'ollama credits')
+
+    expect(createAccountMock).not.toHaveBeenCalled()
+  })
+
+  it('applies the 300 USD quick preset to the monthly credit input', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Ollama')
+    await selectButtonByText(wrapper, 'admin.accounts.ollamaCloud.accountMode.credits')
+    await click(screen.getByTestId('ollama-credit-preset-300'))
+    await fillAndSubmit(wrapper, 'ollama credits 300')
+
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials).toMatchObject({
+      account_mode: 'ollama_credits',
+      monthly_credit_usd: 300
+    })
+  })
+
+  it('offers the scheduling threshold override only for the legacy window mode', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Ollama')
+    const legacyShown = screen.queryByTestId('create-account-scheduling-threshold') !== null
+
+    await selectButtonByText(wrapper, 'admin.accounts.ollamaCloud.accountMode.credits')
+    expect(screen.queryByTestId('create-account-scheduling-threshold')).toBeNull()
+    // 平台在后端白名单内时，legacy 模式仍提供阈值覆盖。
+    await selectButtonByText(wrapper, 'admin.accounts.ollamaCloud.accountMode.legacy')
+    expect(screen.queryByTestId('create-account-scheduling-threshold') !== null).toBe(legacyShown)
+  })
+
+  it('submits a locked protocol with the legacy mode and no credit field', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Ollama')
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.apiProtocol.chatCompletions')
+    await fillAndSubmit(wrapper, 'ollama cc')
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
+    expect(credentials).toMatchObject({
+      account_mode: 'ollama_legacy',
+      api_protocol: 'chat_completions',
+      base_url: 'https://ollama.com/v1'
+    })
+    expect(credentials).not.toHaveProperty('monthly_credit_usd')
+    expect(credentials).not.toHaveProperty('api_base_urls')
   })
 })

@@ -60,6 +60,7 @@ import {
 import { getAccountExpiryTimestamp } from './accountExpiry'
 import { AccountFormDrawer, FormField, FormNotice, FormSection, ToggleRow } from './AccountFormLayout'
 import formStyles from './AccountForm.module.css'
+import presetStyles from './BaseUrlPresets.module.css'
 import CnBaseUrlPresets from './CnBaseUrlPresets'
 import {
   DEFAULT_POOL_MODE_RETRY_COUNT,
@@ -107,6 +108,9 @@ import QuotaLimitCard, { type QuotaLimitCardValues } from './QuotaLimitCard'
 import UpstreamRequestIdHeaderField from './UpstreamRequestIdHeaderField'
 import { NumberInput } from './EditAccountModal.parts'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
+
+// Ollama Cloud credits 模式的月度信用额度（USD）快捷值
+const OLLAMA_MONTHLY_CREDIT_PRESETS = ['60', '300'] as const
 
 export interface CreateAccountModalProps {
   show: boolean
@@ -386,8 +390,7 @@ export default function CreateAccountModal({ show, proxies, groups, onClose, onC
   // Base URL / API Key 占位符：国产供应商随账号类型变化。
   const apiKeyBaseUrlPlaceholder = (() => {
     if (multiProtocol) {
-      const mode = platform === 'opencode_go' ? s.openCodeAccountMode : s.accountMode
-      return defaultCNBaseUrl(platform, mode, s.apiProtocol) || 'https://api.example.com'
+      return defaultCNBaseUrl(platform, currentOpenCodeOrCNMode(s), s.apiProtocol) || 'https://api.example.com'
     }
     switch (platform) {
       case 'openai':
@@ -544,7 +547,8 @@ export default function CreateAccountModal({ show, proxies, groups, onClose, onC
   const aggregatorPlatforms: RadioCardOption[] = [
     platformCard('opencode_go', 'OpenCode', platformIcon('opencode_go')),
     // 没有专属界面的多协议供应商：通用表单（模式 / 协议 / 端点来自 profile）
-    ...aggregatorSpecs.map((spec) => platformCard(spec.id, spec.display_name, platformIcon(spec.id)))
+    ...aggregatorSpecs.map((spec) => platformCard(spec.id, spec.display_name, platformIcon(spec.id))),
+    platformCard('ollama_cloud', 'Ollama', platformIcon('ollama_cloud'))
   ]
 
   const selectPrimaryPlatform = (value: string) => {
@@ -553,6 +557,7 @@ export default function CreateAccountModal({ show, proxies, groups, onClose, onC
   }
   const selectAggregatorPlatform = (value: string) => {
     if (value === 'opencode_go') ctl.selectOpenCodeGoPlatform()
+    else if (value === 'ollama_cloud') ctl.selectOllamaCloudPlatform()
     else ctl.selectGenericMultiProtocolPlatform(value)
   }
 
@@ -971,6 +976,65 @@ export default function CreateAccountModal({ show, proxies, groups, onClose, onC
               }
             ]}
           />
+        </FormSection>
+      ) : null}
+
+      {/* Ollama Cloud 账号模式：legacy 滚动窗口 / credits 月度信用池 */}
+      {platform === 'ollama_cloud' ? (
+        <FormSection title={t('admin.accounts.ollamaCloud.accountMode.title')}>
+          <RadioCards
+            aria-label={t('admin.accounts.ollamaCloud.accountMode.title')}
+            data-testid="ollama-account-mode"
+            value={s.ollamaAccountMode}
+            onValueChange={(value) => set({ ollamaAccountMode: value as CreateAccountState['ollamaAccountMode'] })}
+            options={[
+              {
+                value: 'ollama_legacy',
+                label: t('admin.accounts.ollamaCloud.accountMode.legacy'),
+                description: t('admin.accounts.ollamaCloud.accountMode.legacyDesc'),
+                icon: <Bolt size={16} />
+              },
+              {
+                value: 'ollama_credits',
+                label: t('admin.accounts.ollamaCloud.accountMode.credits'),
+                description: t('admin.accounts.ollamaCloud.accountMode.creditsDesc'),
+                icon: <CreditCard size={16} />
+              }
+            ]}
+          />
+          {/* credits 模式的月度信用额度（USD）：额度分母，告警与面板按此派生百分比 */}
+          {s.ollamaAccountMode === 'ollama_credits' ? (
+            <FormField
+              label={t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsd')}
+              htmlFor="create-ollama-monthly-credit-usd"
+            >
+              <input
+                id="create-ollama-monthly-credit-usd"
+                type="number"
+                min="0"
+                step="any"
+                className={formStyles.input}
+                value={s.ollamaMonthlyCreditUsdInput}
+                onChange={(event) => set({ ollamaMonthlyCreditUsdInput: event.target.value })}
+                placeholder={t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsdPlaceholder')}
+                data-testid="ollama-monthly-credit-usd"
+              />
+              <div className={presetStyles.presets}>
+                {OLLAMA_MONTHLY_CREDIT_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={presetStyles.preset}
+                    data-active={s.ollamaMonthlyCreditUsdInput === preset}
+                    data-testid={`ollama-credit-preset-${preset}`}
+                    onClick={() => set({ ollamaMonthlyCreditUsdInput: preset })}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </FormField>
+          ) : null}
         </FormSection>
       ) : null}
 
@@ -2538,6 +2602,18 @@ export default function CreateAccountModal({ show, proxies, groups, onClose, onC
               />
             ) : null}
           </ToggleRow>
+        </FormSection>
+      ) : null}
+
+      {platform === 'openai' && s.accountCategory === 'oauth-based' ? (
+        <FormSection>
+          <ToggleRow
+            data-testid="create-codex-request-compression-toggle"
+            label={t('admin.accounts.openai.codexRequestCompression')}
+            description={t('admin.accounts.openai.codexRequestCompressionDesc')}
+            checked={s.codexRequestCompressionEnabled}
+            onChange={(value) => set({ codexRequestCompressionEnabled: value })}
+          />
         </FormSection>
       ) : null}
 

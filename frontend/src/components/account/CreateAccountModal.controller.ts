@@ -49,6 +49,7 @@ import {
   isCNProviderPlatform,
   isHeaderOverrideCapable,
   isMultiProtocolApiKeyPlatform,
+  parseOllamaMonthlyCreditUsd,
   providerAccountModes,
   providerNativeProtocols,
   providerRoutesByModel,
@@ -59,6 +60,7 @@ import {
   type CnNativeApiProtocol,
   type CnProviderPlatform,
   type HeaderOverrideRow,
+  type OllamaCloudAccountMode,
   type OpenCodeAccountMode,
   type OpenCodeGoProtocolRule
 } from './credentialsBuilder'
@@ -160,6 +162,10 @@ const createInitialState = (show: boolean) => ({
   // 多协议供应商（国产厂商与走通用表单的供应商）的接入模式；OpenCode 用 openCodeAccountMode。
   accountMode: 'payg' as string,
   openCodeAccountMode: 'zen' as OpenCodeAccountMode,
+  // Ollama Cloud 双额度模式：legacy（5h/7d 滚动窗口）/ credits（月度美元信用池）。
+  ollamaAccountMode: 'ollama_legacy' as OllamaCloudAccountMode,
+  // credits 模式的月度信用额度录入（USD）；提交时解析，仅 credits 模式写入凭据。
+  ollamaMonthlyCreditUsdInput: '60',
   // API 协议决定转发端点与格式：cc=现有转换链，anthropic=原生直通（Claude Code），
   // responses=deepseek / kimi 原生 Responses 端点（Codex）。与账号类型正交。
   apiProtocol: 'adaptive' as CnApiProtocol,
@@ -220,6 +226,7 @@ const createInitialState = (show: boolean) => ({
   openaiAPIKeyResponsesWebSocketV2Mode: OPENAI_WS_MODE_OFF as OpenAIWSMode,
   codexCLIOnlyEnabled: false,
   codexCLIOnlyAppServerEnabled: false,
+  codexRequestCompressionEnabled: false,
   codexFingerprintMode: 'off' as CodexFingerprintMode,
   anthropicPassthroughEnabled: false,
   anthropicAPIKeyAuthScheme: 'x_api_key' as AnthropicAPIKeyAuthScheme,
@@ -301,17 +308,22 @@ const NATIVE_PROTOCOL_LABEL_KEYS: Record<CnNativeApiProtocol, string> = {
 export const isCNPlatform = (s: CreateAccountState) => isCNProviderPlatform(s.form.platform)
 export const isOpenCodeGoPlatform = (s: CreateAccountState) => s.form.platform === 'opencode_go'
 export const isMultiProtocolPlatform = (s: CreateAccountState) => isMultiProtocolApiKeyPlatform(s.form.platform)
+// 有专属界面的多协议供应商：国产厂商、OpenCode 与 Ollama Cloud（双额度模式 + 月度信用额度）。
+const hasDedicatedMultiProtocolForm = (platform: string) =>
+  isCNProviderPlatform(platform) || platform === 'opencode_go' || platform === 'ollama_cloud'
 // 前端没有专属界面、走通用表单的多协议供应商：模式、协议、默认端点
 // 与分流规则全部来自平台清单中的 profile。
 export const isGenericMultiProtocolPlatform = (s: CreateAccountState) =>
-  isMultiProtocolPlatform(s) && !isCNPlatform(s) && !isOpenCodeGoPlatform(s)
+  isMultiProtocolPlatform(s) && !hasDedicatedMultiProtocolForm(s.form.platform)
 export const extraMultiProtocolPlatforms = () =>
-  listPlatforms().filter((spec) => !!spec.multi_protocol && !isCNProviderPlatform(spec.id) && spec.id !== 'opencode_go')
+  listPlatforms().filter((spec) => !!spec.multi_protocol && !hasDedicatedMultiProtocolForm(spec.id))
 export const genericAccountModes = (s: CreateAccountState) => providerAccountModes(s.form.platform)
 // 按模型分流的供应商（OpenCode 等）：adaptive 账号携带 protocol_rules。
 export const routesByModel = (s: CreateAccountState) => providerRoutesByModel(s.form.platform)
-export const currentOpenCodeOrCNMode = (s: CreateAccountState): string =>
-  isOpenCodeGoPlatform(s) ? s.openCodeAccountMode : s.accountMode
+export const currentOpenCodeOrCNMode = (s: CreateAccountState): string => {
+  if (s.form.platform === 'ollama_cloud') return s.ollamaAccountMode
+  return isOpenCodeGoPlatform(s) ? s.openCodeAccountMode : s.accountMode
+}
 export const cnPresetPlatform = (s: CreateAccountState): CnProviderPlatform =>
   isCNProviderPlatform(s.form.platform) ? s.form.platform : 'kimi'
 // 国产厂商的接入模式只有 payg / coding（selectCNPlatform 已按 profile 规范化）。
@@ -408,7 +420,9 @@ const submitsViaGenericApiKeyPath = (s: CreateAccountState) =>
 
 // 仅对后端白名单平台显示账号级自动停调阈值覆盖
 export const supportsCreateSchedulingThresholdOverride = (s: CreateAccountState) =>
-  (SCHEDULING_THRESHOLD_PLATFORMS as readonly string[]).includes(s.form.platform) && submitsViaGenericApiKeyPath(s)
+  (SCHEDULING_THRESHOLD_PLATFORMS as readonly string[]).includes(s.form.platform) &&
+  submitsViaGenericApiKeyPath(s) &&
+  !(s.form.platform === 'ollama_cloud' && s.ollamaAccountMode === 'ollama_credits')
 
 /** 授权流程只在第二步挂载；未挂载时等同于 Vue 版 flowHandle 为 null */
 const mountedFlow = (s: CreateAccountState) => (s.step === 2 ? s.flowState : null)
@@ -506,6 +520,19 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
   function selectTypeSafePlatform() {
     setForm({ platform: 'typesafe', type: 'apikey' })
     set({ accountCategory: 'apikey', apiKeyBaseUrl: 'https://api.typesafe.ai', allowedModels: ['jev-latest'] })
+  }
+  // 切换到 Ollama Cloud：强制 apikey 类型，账号模式回落 legacy，协议回落 adaptive，
+  // 端点重置为平台默认（两种额度模式共用端点）。
+  function selectOllamaCloudPlatform() {
+    setForm({ platform: 'ollama_cloud', type: 'apikey' })
+    set({
+      accountCategory: 'apikey',
+      apiProtocol: 'adaptive',
+      ollamaAccountMode: 'ollama_legacy',
+      apiKeyBaseUrl: defaultCNBaseUrl('ollama_cloud', 'ollama_legacy', 'adaptive')
+    })
+    resetAdaptiveBaseUrls('ollama_cloud', 'ollama_legacy')
+    set({ modelRestrictionMode: 'whitelist', allowedModels: [...getModelsByPlatform('ollama_cloud')] })
   }
   function selectGenericMultiProtocolPlatform(platform: string) {
     setForm({ platform, type: 'apikey' })
@@ -762,8 +789,7 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       const s = get()
       // Reset base URL based on platform
       if (isMultiProtocolApiKeyPlatform(newPlatform)) {
-        const mode = newPlatform === 'opencode_go' ? s.openCodeAccountMode : s.accountMode
-        set({ apiKeyBaseUrl: defaultCNBaseUrl(newPlatform, mode, s.apiProtocol) })
+        set({ apiKeyBaseUrl: defaultCNBaseUrl(newPlatform, currentOpenCodeOrCNMode(s), s.apiProtocol) })
       } else {
         set({
           apiKeyBaseUrl:
@@ -783,6 +809,11 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       if (newPlatform === 'typesafe') {
         // Grok 等平台会把模式切到映射；TypeSafe 只用白名单写入 jev-latest。
         set({ accountCategory: 'apikey', modelRestrictionMode: 'whitelist', allowedModels: ['jev-latest'] })
+      }
+      if (newPlatform === 'ollama_cloud') {
+        // Ollama Cloud 后端保存期门禁拒绝空映射且无白名单的账号（防静默零计费），
+        // 默认预填平台已定价模型白名单，使默认建号路径直接满足保存期门禁。
+        set({ modelRestrictionMode: 'whitelist', allowedModels: [...getModelsByPlatform('ollama_cloud')] })
       }
       // Antigravity: 默认使用映射模式并填充默认映射
       if (newPlatform === 'antigravity') {
@@ -839,7 +870,8 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
           openaiOAuthResponsesWebSocketV2Mode: OPENAI_WS_MODE_OFF,
           openaiAPIKeyResponsesWebSocketV2Mode: OPENAI_WS_MODE_OFF,
           codexCLIOnlyEnabled: false,
-          codexCLIOnlyAppServerEnabled: false
+          codexCLIOnlyAppServerEnabled: false,
+          codexRequestCompressionEnabled: false
         })
       }
       if (newPlatform !== 'anthropic') {
@@ -868,7 +900,7 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
     (s) => [s.accountCategory, s.form.platform] as const,
     ([category, platform]) => {
       if (platform === 'openai' && category !== 'oauth-based') {
-        set({ codexCLIOnlyEnabled: false, codexCLIOnlyAppServerEnabled: false })
+        set({ codexCLIOnlyEnabled: false, codexCLIOnlyAppServerEnabled: false, codexRequestCompressionEnabled: false })
       }
       if (platform !== 'anthropic' || category !== 'apikey') {
         set({ anthropicPassthroughEnabled: false, anthropicAPIKeyAuthScheme: 'x_api_key', webSearchEmulationMode: 'default' })
@@ -1229,6 +1261,8 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       addMethod: 'oauth',
       accountMode: 'payg',
       openCodeAccountMode: 'zen',
+      ollamaAccountMode: 'ollama_legacy',
+      ollamaMonthlyCreditUsdInput: '60',
       apiProtocol: 'adaptive',
       openCodeGoProtocolRules: cloneOpenCodeGoProtocolRules(defaultOpenCodeProtocolRules('zen')),
       adaptiveBaseUrls: { chat_completions: '', anthropic: '', responses: '' },
@@ -1289,6 +1323,7 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       openaiAPIKeyResponsesWebSocketV2Mode: OPENAI_WS_MODE_OFF,
       codexCLIOnlyEnabled: false,
       codexCLIOnlyAppServerEnabled: false,
+      codexRequestCompressionEnabled: false,
       codexFingerprintMode: 'off',
       anthropicPassthroughEnabled: false,
       anthropicAPIKeyAuthScheme: 'x_api_key',
@@ -1402,6 +1437,11 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       extra.codex_cli_only_allow_app_server = true
     } else {
       delete extra.codex_cli_only_allow_app_server
+    }
+    if (s.accountCategory === 'oauth-based' && s.codexRequestCompressionEnabled) {
+      extra.codex_request_compression = true
+    } else {
+      delete extra.codex_request_compression
     }
     // 收敛是显式 opt-in：off 即默认值，不落键；device/session/full 必须显式写入，
     // 否则管理员的选择会被当成默认而丢失（#5610）。
@@ -1849,17 +1889,23 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       credentials.tier_id = s.geminiTierAIStudio
     }
 
-    // 国产供应商：账号模式 + 协议 + 对应端点写入凭据；后端按 account_mode 路由
-    // 额度/余额探测，按 api_protocol 路由转发端点与格式。注意 CN apikey 走本函数
-    // 的通用路径（直接 doCreateAccount），不经过 createAccountAndFinish。
+    // 多协议 API Key 供应商：账号模式 + 协议 + 对应端点写入凭据；后端按 account_mode 路由
+    // 额度/余额探测，按 api_protocol 路由转发端点与格式。注意这些 apikey 平台走本函数的
+    // 通用路径（直接 doCreateAccount），不经过 createAccountAndFinish。
     if (isMultiProtocolApiKeyPlatform(form.platform)) {
-      credentials.account_mode = form.platform === 'opencode_go' ? s.openCodeAccountMode : s.accountMode
+      credentials.account_mode = currentOpenCodeOrCNMode(s)
+      if (form.platform === 'ollama_cloud' && s.ollamaAccountMode === 'ollama_credits') {
+        // Ollama Cloud credits 模式需同时录入月度信用额度（USD）作为分母。
+        const monthlyCreditUsd = parseOllamaMonthlyCreditUsd(s.ollamaMonthlyCreditUsdInput)
+        if (monthlyCreditUsd === null) {
+          appStore().showError(t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsdInvalid'))
+          return
+        }
+        credentials.monthly_credit_usd = monthlyCreditUsd
+      }
       credentials.api_protocol = s.apiProtocol
       if (s.apiProtocol === 'adaptive') {
-        const defaults = defaultCNAdaptiveBaseUrls(
-          form.platform,
-          form.platform === 'opencode_go' ? s.openCodeAccountMode : s.accountMode
-        )
+        const defaults = defaultCNAdaptiveBaseUrls(form.platform, currentOpenCodeOrCNMode(s))
         const protocolBaseUrls: Record<string, string> = {}
         for (const item of cnAdaptiveProtocolOptions(s)) {
           protocolBaseUrls[item.value] = (s.adaptiveBaseUrls[item.value] || defaults[item.value]).trim()
@@ -3035,6 +3081,7 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
     selectCNPlatform,
     selectOpenCodeGoPlatform,
     selectTypeSafePlatform,
+    selectOllamaCloudPlatform,
     selectGenericMultiProtocolPlatform,
     onCnPresetSelect,
     handleSelectGeminiOAuthType,

@@ -85,6 +85,7 @@ import {
   isGenericMultiProtocolAccount,
   isGrokDiagnosticsDirty,
   isGrokOAuthAccount,
+  isOllamaCreditsAccount,
   isOpenAIModelRestrictionDisabledFor,
   isSparkShadowAccount,
   isVertexAPIKeyMode,
@@ -221,7 +222,9 @@ export default function EditAccountModal({ show, account, proxies, groups, onClo
   const bedrockAPIKeyMode = isBedrockAPIKeyMode(account)
   const grokOAuthAccount = isGrokOAuthAccount(account)
   const headerOverrideCapable = !!account && isHeaderOverrideCapable(account.platform, account.type)
-  const supportsAccountSchedulingThresholdOverride = supportsAccountSchedulingThresholdOverridePlatform(account?.platform)
+  const ollamaCreditsAccount = isOllamaCreditsAccount(s, account)
+  const supportsAccountSchedulingThresholdOverride =
+    supportsAccountSchedulingThresholdOverridePlatform(account?.platform) && !ollamaCreditsAccount
   const presetMappings = getPresetMappingsByPlatform(account?.platform || 'anthropic')
   const antigravityPresetMappings = getPresetMappingsByPlatform('antigravity')
   const bedrockPresets = getPresetMappingsByPlatform('bedrock')
@@ -1270,6 +1273,28 @@ export default function EditAccountModal({ show, account, proxies, groups, onClo
                         onSelect={(mode) => update({ editAccountMode: mode })}
                       />
                     </FormField>
+                  ) : null}
+
+                  {/* Ollama Cloud credits 模式的月度信用额度（USD）：额度分母 */}
+                  {ollamaCreditsAccount ? (
+                    <div data-testid="edit-ollama-monthly-credit">
+                      <FormField
+                        label={t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsd')}
+                        htmlFor={fieldId('ollama-monthly-credit')}
+                      >
+                        <input
+                          id={fieldId('ollama-monthly-credit')}
+                          type="number"
+                          min="0"
+                          step="any"
+                          className={formStyles.input}
+                          value={s.editOllamaMonthlyCreditUsd}
+                          onChange={(event) => update({ editOllamaMonthlyCreditUsd: event.target.value })}
+                          placeholder={t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsdPlaceholder')}
+                          data-testid="edit-ollama-monthly-credit-usd"
+                        />
+                      </FormField>
+                    </div>
                   ) : null}
 
                   {/* Account Mode Selection (CN providers) */}
@@ -2382,6 +2407,18 @@ export default function EditAccountModal({ show, account, proxies, groups, onClo
               </FormSection>
             ) : null}
 
+            {account.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token') ? (
+              <FormSection>
+                <SwitchRow
+                  label={t('admin.accounts.openai.codexRequestCompression')}
+                  description={t('admin.accounts.openai.codexRequestCompressionDesc')}
+                  checked={s.codexRequestCompressionEnabled}
+                  onChange={(value) => update({ codexRequestCompressionEnabled: value })}
+                  testId="edit-codex-request-compression-toggle"
+                />
+              </FormSection>
+            ) : null}
+
             {/* Codex 指纹收敛模式（仅 OpenAI OAuth） */}
             {account.platform === 'openai' && account.type === 'oauth' ? (
               <FormSection>
@@ -2536,6 +2573,13 @@ export default function EditAccountModal({ show, account, proxies, groups, onClo
                   />
                   <div className={formStyles.grid2}>
                     <FormField label={t('admin.accounts.autoResetCredit.threshold5h')} htmlFor={fieldId('reset-5h')}>
+                      <Checkbox
+                        data-testid="auto-reset-credit-5h-condition"
+                        label={t('admin.accounts.autoResetCredit.condition5h')}
+                        checked={s.autoResetCredit5hSelected}
+                        onCheckedChange={(checked) => update({ autoResetCredit5hSelected: checked === true })}
+                        disabled={!s.autoResetCreditEnabled}
+                      />
                       <NumberInput
                         id={fieldId('reset-5h')}
                         testId="auto-reset-credit-5h-threshold"
@@ -2544,10 +2588,17 @@ export default function EditAccountModal({ show, account, proxies, groups, onClo
                         min={0.1}
                         max={100}
                         step={0.1}
-                        disabled={!s.autoResetCreditEnabled}
+                        disabled={!s.autoResetCreditEnabled || !s.autoResetCredit5hSelected}
                       />
                     </FormField>
                     <FormField label={t('admin.accounts.autoResetCredit.threshold7d')} htmlFor={fieldId('reset-7d')}>
+                      <Checkbox
+                        data-testid="auto-reset-credit-7d-condition"
+                        label={t('admin.accounts.autoResetCredit.condition7d')}
+                        checked={s.autoResetCredit7dSelected}
+                        onCheckedChange={(checked) => update({ autoResetCredit7dSelected: checked === true })}
+                        disabled={!s.autoResetCreditEnabled}
+                      />
                       <NumberInput
                         id={fieldId('reset-7d')}
                         testId="auto-reset-credit-7d-threshold"
@@ -2556,7 +2607,7 @@ export default function EditAccountModal({ show, account, proxies, groups, onClo
                         min={0.1}
                         max={100}
                         step={0.1}
-                        disabled={!s.autoResetCreditEnabled}
+                        disabled={!s.autoResetCreditEnabled || !s.autoResetCredit7dSelected}
                       />
                     </FormField>
                   </div>

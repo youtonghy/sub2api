@@ -197,10 +197,14 @@ export default function OllamaCloudUsageSettings({ account, onUpdated }: OllamaC
               <dl className={own.grid}>
                 <dt>{t('admin.accounts.ollamaCloud.plan')}</dt>
                 <dd>{snapshot.data?.plan || '-'}</dd>
-                <dt>{t('admin.accounts.ollamaCloud.fiveHour')}</dt>
-                <dd>{windowSummary(snapshot.data?.five_hour)}</dd>
-                <dt>{t('admin.accounts.ollamaCloud.sevenDay')}</dt>
-                <dd>{windowSummary(snapshot.data?.seven_day)}</dd>
+                {state.mode !== 'ollama_credits' ? (
+                  <>
+                    <dt>{t('admin.accounts.ollamaCloud.fiveHour')}</dt>
+                    <dd>{windowSummary(snapshot.data?.five_hour)}</dd>
+                    <dt>{t('admin.accounts.ollamaCloud.sevenDay')}</dt>
+                    <dd>{windowSummary(snapshot.data?.seven_day)}</dd>
+                  </>
+                ) : null}
                 <dt>{t('admin.accounts.ollamaCloud.balance')}</dt>
                 <dd>{snapshot.data?.balance || '-'}</dd>
                 <dt>{t('admin.accounts.ollamaCloud.models')}</dt>
