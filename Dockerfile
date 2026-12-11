@@ -24,7 +24,10 @@ FROM --platform=${BUILDPLATFORM} ${NODE_IMAGE} AS frontend-builder
 ARG NPM_CONFIG_REGISTRY
 
 WORKDIR /app/frontend
-ENV NODE_OPTIONS=--max-old-space-size=2560
+# Node 24 gives each resolved address only 250 ms to connect before trying the
+# next one; build hosts with slow TCP connects to the npm registry then fail
+# every attempt (ETIMEDOUT in corepack / pnpm). Allow 2 s per address.
+ENV NODE_OPTIONS="--max-old-space-size=2560 --network-family-autoselection-attempt-timeout=2000"
 
 # Install pnpm (pinned to v9 to match CI and keep builds reproducible)
 RUN corepack enable && corepack prepare pnpm@9 --activate
