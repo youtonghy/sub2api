@@ -26,6 +26,10 @@ import {
   normalizeExplicitCacheUpstreamMaxTTL
 } from '@/utils/geminiExplicitCache'
 import {
+  OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY,
+  isCustomOpenAIBaseUrl
+} from './openaiServiceTierBilling'
+import {
   OPENAI_WS_MODE_OFF,
   isOpenAIWSModeEnabled,
   resolveOpenAIWSModeFromExtra,
@@ -121,6 +125,7 @@ export interface TempUnschedRuleForm {
 }
 
 export type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
+export type CodexVideoReadBridgeMode = 'inherit' | 'enabled' | 'disabled'
 export type CodexImageToolMode = 'inherit' | 'enabled' | 'disabled' | 'block'
 export type AnthropicAPIKeyAuthScheme = 'x_api_key' | 'authorization_bearer'
 export type QuotaResetModeValue = 'rolling' | 'fixed' | null
@@ -239,6 +244,7 @@ export interface EditState {
   openaiForceFastEnabled: boolean
   openaiForceUltrafastEnabled: boolean
   openAILongContextBillingEnabled: boolean
+  openAIIgnoreDefaultServiceTierDowngradeEnabled: boolean
   // OpenAI 订阅档位（Plus / Pro 20x / Pro 5x / Business Standard / Business Premium / Free）手动覆盖值,
   // 存于 credentials.plan_type;'' 表示清空/自动识别
   editPlanType: string
@@ -256,6 +262,7 @@ export interface EditState {
   codexRequestCompressionEnabled: boolean
   codexFingerprintMode: CodexFingerprintMode
   codexImageToolMode: CodexImageToolMode
+  codexVideoReadBridgeMode: CodexVideoReadBridgeMode
   anthropicPassthroughEnabled: boolean
   anthropicAPIKeyAuthScheme: AnthropicAPIKeyAuthScheme
   webSearchEmulationMode: string
@@ -375,6 +382,7 @@ export function createInitialEditState(): EditState {
     openaiForceFastEnabled: false,
     openaiForceUltrafastEnabled: false,
     openAILongContextBillingEnabled: false,
+    openAIIgnoreDefaultServiceTierDowngradeEnabled: false,
     editPlanType: '',
     openAICompactMode: 'auto',
     openAIResponsesMode: 'auto',
@@ -388,6 +396,7 @@ export function createInitialEditState(): EditState {
     codexRequestCompressionEnabled: false,
     codexFingerprintMode: 'off',
     codexImageToolMode: 'inherit',
+    codexVideoReadBridgeMode: 'inherit',
     anthropicPassthroughEnabled: false,
     anthropicAPIKeyAuthScheme: 'x_api_key',
     webSearchEmulationMode: 'default',
@@ -948,6 +957,7 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
   s.openaiForceFastEnabled = false
   s.openaiForceUltrafastEnabled = false
   s.openAILongContextBillingEnabled = false
+  s.openAIIgnoreDefaultServiceTierDowngradeEnabled = false
   s.editPlanType = ''
   s.openAICompactMode = 'auto'
   s.openAIResponsesMode = 'auto'
@@ -960,6 +970,7 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
   s.codexRequestCompressionEnabled = false
   s.codexFingerprintMode = 'off'
   s.codexImageToolMode = 'inherit'
+  s.codexVideoReadBridgeMode = 'inherit'
   s.anthropicPassthroughEnabled = false
   s.anthropicAPIKeyAuthScheme = 'x_api_key'
   s.webSearchEmulationMode = 'default'
@@ -994,6 +1005,33 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
       s.codexImageToolMode = 'enabled'
     } else if (codexImageGenerationBridgeValue === false) {
       s.codexImageToolMode = 'disabled'
+    }
+    if (newAccount.type === 'oauth' || newAccount.type === 'apikey') {
+      const nestedOpenAIExtra =
+        extra?.openai && typeof extra.openai === 'object' && !Array.isArray(extra.openai)
+          ? (extra.openai as Record<string, unknown>)
+          : undefined
+      const hasExplicitTopLevelNull =
+        extra !== undefined &&
+        Object.prototype.hasOwnProperty.call(extra, 'codex_video_read_bridge') &&
+        extra.codex_video_read_bridge === null
+      const codexVideoReadBridgeValue =
+        typeof extra?.codex_video_read_bridge === 'boolean'
+          ? extra.codex_video_read_bridge
+          : hasExplicitTopLevelNull
+            ? undefined
+            : typeof extra?.codex_video_read_bridge_enabled === 'boolean'
+              ? extra.codex_video_read_bridge_enabled
+              : typeof nestedOpenAIExtra?.codex_video_read_bridge === 'boolean'
+                ? nestedOpenAIExtra.codex_video_read_bridge
+                : nestedOpenAIExtra?.codex_video_read_bridge_enabled
+      if (newAccount.type === 'apikey') {
+        s.codexVideoReadBridgeMode = codexVideoReadBridgeValue === true ? 'enabled' : 'disabled'
+      } else if (codexVideoReadBridgeValue === true) {
+        s.codexVideoReadBridgeMode = 'enabled'
+      } else if (codexVideoReadBridgeValue === false) {
+        s.codexVideoReadBridgeMode = 'disabled'
+      }
     }
     s.openaiOAuthResponsesWebSocketV2Mode = resolveOpenAIWSModeFromExtra(extra, {
       modeKey: 'openai_oauth_responses_websockets_v2_mode',
@@ -1325,6 +1363,11 @@ export function syncEditStateFromAccount(prev: EditState, newAccount: Account): 
     s.selectedErrorCodes = []
   }
   s.editApiKey = ''
+  s.openAIIgnoreDefaultServiceTierDowngradeEnabled =
+    newAccount.platform === 'openai' &&
+    newAccount.type === 'apikey' &&
+    isCustomOpenAIBaseUrl(s.editBaseUrl) &&
+    extra?.[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY] === true
   s.savedBillingBaseUrl = billingBaseUrlOf(s, newAccount)
   return s
 }
@@ -1488,6 +1531,9 @@ export function applyEditPatch(prev: EditState, patch: Partial<EditState>, accou
       continue
     }
     break
+  }
+  if (next.editBaseUrl !== prev.editBaseUrl) {
+    next = { ...next, openAIIgnoreDefaultServiceTierDowngradeEnabled: false }
   }
   return next
 }
@@ -2154,6 +2200,15 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
     } else {
       newExtra.openai_long_context_billing_enabled = s.openAILongContextBillingEnabled
     }
+    if (
+      account.type === 'apikey' &&
+      isCustomOpenAIBaseUrl(s.editBaseUrl) &&
+      s.openAIIgnoreDefaultServiceTierDowngradeEnabled
+    ) {
+      newExtra[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY] = true
+    } else {
+      delete newExtra[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY]
+    }
     if (s.openAICompactMode === 'auto') {
       delete newExtra.openai_compact_mode
     } else {
@@ -2235,6 +2290,38 @@ export function buildEditUpdatePayload(s: EditState, account: Account, deps: Bui
       default:
         delete newExtra.codex_image_generation_bridge
         delete newExtra.codex_image_generation_explicit_tool_policy
+    }
+
+    if ((account.type === 'oauth' || account.type === 'apikey') && !isSparkShadow) {
+      delete newExtra.codex_video_read_bridge_enabled
+      if (newExtra.openai && typeof newExtra.openai === 'object' && !Array.isArray(newExtra.openai)) {
+        const openaiExtra = { ...(newExtra.openai as Record<string, unknown>) }
+        delete openaiExtra.codex_video_read_bridge
+        delete openaiExtra.codex_video_read_bridge_enabled
+        if (Object.keys(openaiExtra).length > 0) {
+          newExtra.openai = openaiExtra
+        } else {
+          delete newExtra.openai
+        }
+      }
+      if (account.type === 'apikey') {
+        if (s.codexVideoReadBridgeMode === 'enabled') {
+          newExtra.codex_video_read_bridge = true
+        } else {
+          delete newExtra.codex_video_read_bridge
+        }
+      } else {
+        switch (s.codexVideoReadBridgeMode) {
+          case 'enabled':
+            newExtra.codex_video_read_bridge = true
+            break
+          case 'disabled':
+            newExtra.codex_video_read_bridge = false
+            break
+          default:
+            delete newExtra.codex_video_read_bridge
+        }
+      }
     }
 
     if (account.type === 'oauth' || account.type === 'setup-token') {

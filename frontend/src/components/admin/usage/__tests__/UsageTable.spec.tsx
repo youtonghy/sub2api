@@ -405,6 +405,27 @@ describe('admin UsageTable tooltip', () => {
   })
 
   it.each([
+    { sent: 'gemini-4-carbon-high', responseModel: 'gemini-4-carbon', expectedBadge: 'Possible version variant' },
+    { sent: 'gemini-4-neon-xhigh', responseModel: 'gemini-4-neon', expectedBadge: 'Possible version variant' },
+    { sent: 'gemini-4-neon-high', responseModel: 'gemini-4-neon-low', expectedBadge: 'Different model' },
+    { sent: 'gemini-4-carbon-high', responseModel: 'gemini-4-neon', expectedBadge: 'Different model' }
+  ])('classifies legacy Gemini tier audit rows $sent -> $responseModel', ({ sent, responseModel, expectedBadge }) => {
+    const { container } = mountTable([
+      {
+        request_id: `req-${sent}-${responseModel}`,
+        model: sent,
+        upstream_model: sent,
+        upstream_response_model: responseModel,
+        upstream_model_mismatch: true
+      }
+    ])
+
+    const text = container.textContent
+    expect(text).toContain(responseModel)
+    expect(text).toContain(expectedBadge)
+  })
+
+  it.each([
     {
       name: 'defaulted row',
       row: { ...baseImageRow, request_id: 'req-admin-default-image', image_size: '2K', image_input_size: 'auto', image_output_size: null, image_size_source: 'default' },

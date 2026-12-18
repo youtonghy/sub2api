@@ -33,6 +33,7 @@ import {
   validateChannelForm,
   WEB_SEARCH_EMULATION_PLATFORMS,
   type ChannelFormState,
+  type CodexVideoReadBridgeChannelMode,
   type FormPricingRule,
   type PlatformSection
 } from './channelFormModel'
@@ -718,6 +719,34 @@ export default function ChannelFormDrawer({
               onChange={(value) => updateSection(sIdx, (s) => ({ ...s, codex_image_generation_bridge: value }))}
             />
           </FormSection>
+        )}
+
+        {/* Codex Video Read Bridge (OpenAI only) */}
+        {section.platform === 'openai' && (
+          <FormSection
+            title={t('admin.channels.form.codexVideoReadBridge')}
+            description={t('admin.channels.form.codexVideoReadBridgeHint')}
+            action={
+              <div style={{ width: '9rem' }}>
+                <Select
+                  data-testid="channel-codex-video-read-bridge-select"
+                  aria-label={t('admin.channels.form.codexVideoReadBridge')}
+                  value={section.codex_video_read_bridge}
+                  onChange={(value) =>
+                    updateSection(sIdx, (s) => ({
+                      ...s,
+                      codex_video_read_bridge: value as CodexVideoReadBridgeChannelMode
+                    }))
+                  }
+                  options={[
+                    { value: 'inherit', label: t('admin.channels.form.codexVideoReadBridgeInherit', 'Follow global') },
+                    { value: 'enabled', label: t('admin.channels.form.codexVideoReadBridgeEnabled', 'Enable') },
+                    { value: 'disabled', label: t('admin.channels.form.codexVideoReadBridgeDisabled', 'Disable') }
+                  ]}
+                />
+              </div>
+            }
+          />
         )}
 
         {/* Bedrock CC Compatibility (Anthropic only) */}

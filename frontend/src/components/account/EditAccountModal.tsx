@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
-import { CreditCard, Plus, Sparkles, X, Zap } from 'lucide-react'
+import { CreditCard, Play, Plus, Sparkles, X, Zap } from 'lucide-react'
 
 import { adminAPI } from '@/api/admin'
 import { Badge, type BadgeTone } from '@/components/arc/badge/badge'
@@ -54,6 +54,7 @@ import {
   type OpenAIWSMode
 } from '@/utils/openaiWsMode'
 import { getAccountExpiryTimestamp } from './accountExpiry'
+import { isCustomOpenAIBaseUrl } from './openaiServiceTierBilling'
 import { AccountFormDrawer, FormField, FormNotice, FormSection } from './AccountFormLayout'
 import formStyles from './AccountForm.module.css'
 import styles from './EditAccountModal.module.css'
@@ -95,6 +96,7 @@ import {
   syncEditStateFromAccount,
   type AnthropicAPIKeyAuthScheme,
   type CodexFingerprintMode,
+  type CodexVideoReadBridgeMode,
   type CodexImageToolMode,
   type EditAccountForm,
   type EditState,
@@ -305,6 +307,49 @@ export default function EditAccountModal({ show, account, proxies, groups, onClo
         return { label: t('admin.accounts.openai.codexImageToolBadgeInherit'), tone: 'neutral' }
     }
   })()
+  const codexVideoReadBridgeOptions: Array<{ value: CodexVideoReadBridgeMode; label: string; description: string }> =
+    account?.type === 'apikey'
+      ? [
+          {
+            value: 'disabled',
+            label: t('admin.accounts.openai.codexVideoReadBridgeDisabled'),
+            description: t('admin.accounts.openai.codexVideoReadBridgeApiKeyDisabledDesc')
+          },
+          {
+            value: 'enabled',
+            label: t('admin.accounts.openai.codexVideoReadBridgeEnabled'),
+            description: t('admin.accounts.openai.codexVideoReadBridgeApiKeyEnabledDesc')
+          }
+        ]
+      : [
+          {
+            value: 'inherit',
+            label: t('admin.accounts.openai.codexVideoReadBridgeInherit'),
+            description: t('admin.accounts.openai.codexVideoReadBridgeInheritDesc')
+          },
+          {
+            value: 'enabled',
+            label: t('admin.accounts.openai.codexVideoReadBridgeEnabled'),
+            description: t('admin.accounts.openai.codexVideoReadBridgeEnabledDesc')
+          },
+          {
+            value: 'disabled',
+            label: t('admin.accounts.openai.codexVideoReadBridgeDisabled'),
+            description: t('admin.accounts.openai.codexVideoReadBridgeDisabledDesc')
+          }
+        ]
+  const codexVideoReadBridgeBadge: { label: string; tone: BadgeTone } = (() => {
+    switch (s.codexVideoReadBridgeMode) {
+      case 'enabled':
+        return { label: t('admin.accounts.openai.codexVideoReadBridgeBadgeEnabled'), tone: 'success' }
+      case 'disabled':
+        return { label: t('admin.accounts.openai.codexVideoReadBridgeBadgeDisabled'), tone: 'warning' }
+      default:
+        return { label: t('admin.accounts.openai.codexVideoReadBridgeBadgeInherit'), tone: 'neutral' }
+    }
+  })()
+  const editCustomOpenAIBaseUrl = isCustomOpenAIBaseUrl(s.editBaseUrl)
+  const ignoreDefaultTierDowngrade = editCustomOpenAIBaseUrl && s.openAIIgnoreDefaultServiceTierDowngradeEnabled
   const openAICompactModeOptions = [
     { value: 'auto', label: t('admin.accounts.openai.compactModeAuto') },
     { value: 'force_on', label: t('admin.accounts.openai.compactModeForceOn') },
@@ -2176,6 +2221,35 @@ export default function EditAccountModal({ show, account, proxies, groups, onClo
               </FormSection>
             ) : null}
 
+            {/* OpenAI Codex server-side video_read bridge policy (direct OAuth tri-state / API key explicit opt-in) */}
+            {account.platform === 'openai' && (account.type === 'oauth' || account.type === 'apikey') && !isSparkShadow ? (
+              <FormSection
+                title={
+                  <span className={formStyles.row}>
+                    <Play size={16} strokeWidth={1.75} aria-hidden="true" />
+                    {t('admin.accounts.openai.codexVideoReadBridge')}
+                    <Badge tone={codexVideoReadBridgeBadge.tone} size="sm">
+                      {codexVideoReadBridgeBadge.label}
+                    </Badge>
+                  </span>
+                }
+                description={
+                  account.type === 'apikey'
+                    ? t('admin.accounts.openai.codexVideoReadBridgeApiKeyDesc')
+                    : t('admin.accounts.openai.codexVideoReadBridgeDesc')
+                }
+              >
+                <RadioCards
+                  aria-label={t('admin.accounts.openai.codexVideoReadBridge')}
+                  data-testid="codex-video-read-bridge"
+                  options={codexVideoReadBridgeOptions}
+                  value={s.codexVideoReadBridgeMode}
+                  onValueChange={(value) => update({ codexVideoReadBridgeMode: value as CodexVideoReadBridgeMode })}
+                  minColumnWidth={220}
+                />
+              </FormSection>
+            ) : null}
+
             {/* OpenAI WS Mode 三态（off/ctx_pool/passthrough） */}
             {isOpenAIType(account) ? (
               <FormSection>
@@ -2384,6 +2458,25 @@ export default function EditAccountModal({ show, account, proxies, groups, onClo
                   onChange={(value) => update({ openAILongContextBillingEnabled: value })}
                   testId="openai-long-context-billing-toggle"
                 />
+              </FormSection>
+            ) : null}
+
+            {/* OpenAI API Key 忽略上游 default 档位降级开关 */}
+            {account.platform === 'openai' && account.type === 'apikey' ? (
+              <FormSection>
+                <SwitchRow
+                  label={t('admin.accounts.openai.ignoreDefaultServiceTierDowngrade')}
+                  description={t('admin.accounts.openai.ignoreDefaultServiceTierDowngradeDesc')}
+                  disabled={!editCustomOpenAIBaseUrl}
+                  checked={ignoreDefaultTierDowngrade}
+                  onChange={(value) => update({ openAIIgnoreDefaultServiceTierDowngradeEnabled: value })}
+                  testId="openai-ignore-default-service-tier-downgrade-toggle"
+                />
+                {editCustomOpenAIBaseUrl && !s.openAIIgnoreDefaultServiceTierDowngradeEnabled ? (
+                  <FormNotice tone="warning" data-testid="openai-ignore-default-service-tier-downgrade-custom-base-url-hint">
+                    {t('admin.accounts.openai.ignoreDefaultServiceTierDowngradeCustomBaseUrlHint')}
+                  </FormNotice>
+                ) : null}
               </FormSection>
             ) : null}
 

@@ -34,6 +34,7 @@ import {
   resolveOpenAIWSModeHintKey,
   type OpenAIWSMode
 } from '@/utils/openaiWsMode'
+import { OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY } from './openaiServiceTierBilling'
 import { AccountFormDrawer, FormNotice } from './AccountFormLayout'
 import formStyles from './AccountForm.module.css'
 import styles from './BulkEditAccountModal.module.css'
@@ -83,6 +84,7 @@ interface ModelMapping {
   to: string
 }
 
+type CodexVideoReadBridgeMode = 'inherit' | 'enabled' | 'disabled'
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 
 interface BulkEditState {
@@ -104,6 +106,7 @@ interface BulkEditState {
   enableOpenAIForceFast: boolean
   enableOpenAIForceUltrafast: boolean
   enableOpenAILongContextBilling: boolean
+  enableOpenAIIgnoreDefaultServiceTierDowngrade: boolean
   enableOpenAIImageSizeTiers: boolean
   enableOpenAIEndpointCapabilities: boolean
   enableOpenAIResponsesMode: boolean
@@ -112,6 +115,7 @@ interface BulkEditState {
   enableUpstreamBillingAutoProbe: boolean
   enableCodexCLIOnly: boolean
   enableCodexCLIOnlyAppServer: boolean
+  enableCodexVideoReadBridge: boolean
   enableCodexFingerprintMode: boolean
   enableOpenAICompactMode: boolean
   enableOpenAICompactModelMapping: boolean
@@ -141,6 +145,7 @@ interface BulkEditState {
   openaiForceFastEnabled: boolean
   openaiForceUltrafastEnabled: boolean
   openAILongContextBillingEnabled: boolean
+  openAIIgnoreDefaultServiceTierDowngradeEnabled: boolean
   openAIImageSizeTiers: OpenAIImageSizeTier[]
   openAIEndpointCapabilities: OpenAIEndpointCapability[]
   openAIResponsesMode: OpenAIResponsesMode
@@ -149,6 +154,7 @@ interface BulkEditState {
   upstreamBillingAutoProbeMode: 'enabled' | 'disabled'
   codexCLIOnlyEnabled: boolean
   codexCLIOnlyAppServerEnabled: boolean
+  codexVideoReadBridgeMode: CodexVideoReadBridgeMode
   codexFingerprintMode: CodexFingerprintMode
   openAICompactMode: OpenAICompactMode
   openAICompactModelMappings: ModelMapping[]
@@ -177,6 +183,7 @@ const createInitialState = (): BulkEditState => ({
   enableOpenAIForceFast: false,
   enableOpenAIForceUltrafast: false,
   enableOpenAILongContextBilling: false,
+  enableOpenAIIgnoreDefaultServiceTierDowngrade: false,
   enableOpenAIImageSizeTiers: false,
   enableOpenAIEndpointCapabilities: false,
   enableOpenAIResponsesMode: false,
@@ -185,6 +192,7 @@ const createInitialState = (): BulkEditState => ({
   enableUpstreamBillingAutoProbe: false,
   enableCodexCLIOnly: false,
   enableCodexCLIOnlyAppServer: false,
+  enableCodexVideoReadBridge: false,
   enableCodexFingerprintMode: false,
   enableOpenAICompactMode: false,
   enableOpenAICompactModelMapping: false,
@@ -210,6 +218,7 @@ const createInitialState = (): BulkEditState => ({
   openaiForceFastEnabled: false,
   openaiForceUltrafastEnabled: false,
   openAILongContextBillingEnabled: false,
+  openAIIgnoreDefaultServiceTierDowngradeEnabled: false,
   openAIImageSizeTiers: [...OPENAI_IMAGE_SIZE_TIERS],
   openAIEndpointCapabilities: ['chat_completions', 'embeddings'],
   openAIResponsesMode: 'auto',
@@ -218,6 +227,7 @@ const createInitialState = (): BulkEditState => ({
   upstreamBillingAutoProbeMode: 'enabled',
   codexCLIOnlyEnabled: false,
   codexCLIOnlyAppServerEnabled: false,
+  codexVideoReadBridgeMode: 'inherit',
   codexFingerprintMode: 'off',
   openAICompactMode: 'auto',
   openAICompactModelMappings: [],
@@ -396,6 +406,12 @@ export default function BulkEditAccountModal({
     targetSelectedTypes.length > 0 &&
     targetSelectedTypes.every((ty) => ty === 'apikey')
 
+  const allOpenAIVideoReadCapable =
+    targetSelectedPlatforms.length === 1 &&
+    targetSelectedPlatforms[0] === 'openai' &&
+    targetSelectedTypes.length > 0 &&
+    targetSelectedTypes.every((ty) => ty === 'oauth' || ty === 'apikey')
+
   // 上游倍率自动探测已放宽到全部 API-key 平台：只要求所选类型全为 apikey，
   // 平台不限（sub2api 上游即可应答 /v1/sub2api/billing）。
   const allBillingProbeCapable = targetSelectedTypes.length > 0 && targetSelectedTypes.every((ty) => ty === 'apikey')
@@ -429,6 +445,19 @@ export default function BulkEditAccountModal({
 
     return Array.from(dedupedPresets.values())
   })()
+
+  const codexVideoReadBridgeModeOptions: Array<{ value: CodexVideoReadBridgeMode; label: string }> = allOpenAIAPIKey
+    ? [
+        { value: 'disabled', label: t('admin.accounts.openai.codexVideoReadBridgeDisabled') },
+        { value: 'enabled', label: t('admin.accounts.openai.codexVideoReadBridgeEnabled') }
+      ]
+    : [
+        { value: 'inherit', label: t('admin.accounts.openai.codexVideoReadBridgeInherit') },
+        { value: 'enabled', label: t('admin.accounts.openai.codexVideoReadBridgeEnabled') },
+        { value: 'disabled', label: t('admin.accounts.openai.codexVideoReadBridgeDisabled') }
+      ]
+  const effectiveCodexVideoReadBridgeMode: CodexVideoReadBridgeMode =
+    allOpenAIAPIKey && form.codexVideoReadBridgeMode === 'inherit' ? 'disabled' : form.codexVideoReadBridgeMode
 
   const codexFingerprintModeOptions = [
     { value: 'off', label: t('admin.accounts.openai.codexFingerprintOff') },
@@ -696,6 +725,11 @@ export default function BulkEditAccountModal({
       extra.openai_long_context_billing_enabled = form.openAILongContextBillingEnabled
     }
 
+    if (form.enableOpenAIIgnoreDefaultServiceTierDowngrade && allOpenAIAPIKey) {
+      const extra = ensureExtra()
+      extra[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY] = form.openAIIgnoreDefaultServiceTierDowngradeEnabled
+    }
+
     if (form.enableOpenAIImageSizeTiers && allOpenAIPassthroughCapable) {
       // extra 按 JSONB 合并写入，不限档位用空列表覆盖旧值。
       ensureExtra()[OPENAI_IMAGE_SIZE_TIERS_EXTRA_KEY] = openAIImageSizeTiersPayload(form.openAIImageSizeTiers) ?? []
@@ -788,6 +822,21 @@ export default function BulkEditAccountModal({
     if (form.enableCodexCLIOnlyAppServer && form.enableCodexCLIOnly && form.codexCLIOnlyEnabled) {
       const extra = ensureExtra()
       extra.codex_cli_only_allow_app_server = form.codexCLIOnlyAppServerEnabled
+    }
+
+    if (form.enableCodexVideoReadBridge && allOpenAIVideoReadCapable) {
+      const extra = ensureExtra()
+      // 批量更新走 JSONB 合并：inherit（或 API Key 关闭）时显式写 null 清除账号级覆盖。
+      extra.codex_video_read_bridge_enabled = null
+      if (allOpenAIAPIKey) {
+        extra.codex_video_read_bridge = effectiveCodexVideoReadBridgeMode === 'enabled' ? true : null
+      } else if (effectiveCodexVideoReadBridgeMode === 'enabled') {
+        extra.codex_video_read_bridge = true
+      } else if (effectiveCodexVideoReadBridgeMode === 'disabled') {
+        extra.codex_video_read_bridge = false
+      } else {
+        extra.codex_video_read_bridge = null
+      }
     }
 
     if (form.enableCodexFingerprintMode) {
@@ -974,6 +1023,7 @@ export default function BulkEditAccountModal({
       (form.enableOpenAIForceFast && allOpenAIPassthroughCapable) ||
       (form.enableOpenAIForceUltrafast && allOpenAIPassthroughCapable) ||
       (form.enableOpenAILongContextBilling && allOpenAIPassthroughCapable) ||
+      (form.enableOpenAIIgnoreDefaultServiceTierDowngrade && allOpenAIAPIKey) ||
       (form.enableOpenAIImageSizeTiers && allOpenAIPassthroughCapable) ||
       (form.enableOpenAIEndpointCapabilities && allOpenAIAPIKey) ||
       (form.enableOpenAIResponsesMode && allOpenAIAPIKey) ||
@@ -992,6 +1042,7 @@ export default function BulkEditAccountModal({
       form.enableUpstreamBillingAutoProbe ||
       form.enableCodexCLIOnly ||
       form.enableCodexCLIOnlyAppServer ||
+      (form.enableCodexVideoReadBridge && allOpenAIVideoReadCapable) ||
       form.enableCodexFingerprintMode ||
       form.enableOpenAICompactMode ||
       form.enableOpenAICompactModelMapping ||
@@ -1277,6 +1328,34 @@ export default function BulkEditAccountModal({
                   {t('admin.accounts.bulkEdit.longContextShadowHint')}
                 </p>
               </FormNotice>
+            </BulkField>
+          ) : null}
+
+          {/* OpenAI API Key ignore default service_tier downgrade */}
+          {allOpenAIAPIKey ? (
+            <BulkField
+              id="bulk-edit-openai-ignore-default-service-tier-downgrade"
+              label={t('admin.accounts.openai.ignoreDefaultServiceTierDowngrade')}
+              ariaLabel={t('admin.accounts.openai.ignoreDefaultServiceTierDowngrade')}
+              description={t('admin.accounts.openai.ignoreDefaultServiceTierDowngradeDesc')}
+              enabled={form.enableOpenAIIgnoreDefaultServiceTierDowngrade}
+              onEnabledChange={(v) => update({ enableOpenAIIgnoreDefaultServiceTierDowngrade: v })}
+              controls="bulk-edit-openai-ignore-default-service-tier-downgrade-body"
+            >
+              <FieldBody
+                id="bulk-edit-openai-ignore-default-service-tier-downgrade-body"
+                enabled={form.enableOpenAIIgnoreDefaultServiceTierDowngrade}
+                group
+                labelledBy="bulk-edit-openai-ignore-default-service-tier-downgrade-label"
+              >
+                <Switch
+                  data-testid="bulk-edit-openai-ignore-default-service-tier-downgrade-toggle"
+                  disabled={!form.enableOpenAIIgnoreDefaultServiceTierDowngrade}
+                  checked={form.openAIIgnoreDefaultServiceTierDowngradeEnabled}
+                  onCheckedChange={(v) => update({ openAIIgnoreDefaultServiceTierDowngradeEnabled: v })}
+                  aria-label={t('admin.accounts.openai.ignoreDefaultServiceTierDowngrade')}
+                />
+              </FieldBody>
             </BulkField>
           ) : null}
 
@@ -1777,6 +1856,32 @@ export default function BulkEditAccountModal({
                   checked={form.codexCLIOnlyAppServerEnabled}
                   onCheckedChange={(v) => update({ codexCLIOnlyAppServerEnabled: v })}
                   aria-label={t('admin.accounts.openai.codexCLIOnlyAppServer')}
+                />
+              </FieldBody>
+            </BulkField>
+          ) : null}
+
+          {/* Codex 视频读取桥接（OpenAI OAuth / API Key） */}
+          {allOpenAIVideoReadCapable ? (
+            <BulkField
+              id="bulk-edit-codex-video-read-bridge"
+              label={t('admin.accounts.openai.codexVideoReadBridge')}
+              ariaLabel={t('admin.accounts.openai.codexVideoReadBridge')}
+              enabled={form.enableCodexVideoReadBridge}
+              onEnabledChange={(v) => update({ enableCodexVideoReadBridge: v })}
+            >
+              <FieldBody enabled={form.enableCodexVideoReadBridge}>
+                <p className={formStyles.hint}>
+                  {allOpenAIAPIKey
+                    ? t('admin.accounts.openai.codexVideoReadBridgeApiKeyDesc')
+                    : t('admin.accounts.openai.codexVideoReadBridgeDesc')}
+                </p>
+                <Select
+                  value={effectiveCodexVideoReadBridgeMode}
+                  data-testid="bulk-codex-video-read-bridge-select"
+                  onChange={(v) => update({ codexVideoReadBridgeMode: v as CodexVideoReadBridgeMode })}
+                  options={codexVideoReadBridgeModeOptions}
+                  aria-label={t('admin.accounts.openai.codexVideoReadBridge')}
                 />
               </FieldBody>
             </BulkField>

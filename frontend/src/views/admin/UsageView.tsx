@@ -1084,6 +1084,7 @@ export default function UsageView() {
       />
       <UsageCleanupDialog
         show={cleanupDialogVisible}
+        modelOptions={modelNameOptions}
         filters={filters}
         startDate={startDate}
         endDate={endDate}

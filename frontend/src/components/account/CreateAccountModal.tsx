@@ -58,6 +58,7 @@ import {
   type OpenAIWSMode
 } from '@/utils/openaiWsMode'
 import { getAccountExpiryTimestamp } from './accountExpiry'
+import { isCustomOpenAIBaseUrl } from './openaiServiceTierBilling'
 import { AccountFormDrawer, FormField, FormNotice, FormSection, ToggleRow } from './AccountFormLayout'
 import formStyles from './AccountForm.module.css'
 import presetStyles from './BaseUrlPresets.module.css'
@@ -2585,6 +2586,25 @@ export default function CreateAccountModal({ show, proxies, groups, onClose, onC
         </FormSection>
       ) : null}
 
+      {/* OpenAI API Key 忽略上游 default 档位降级开关 */}
+      {platform === 'openai' && s.accountCategory === 'apikey' ? (
+        <FormSection>
+          <ToggleRow
+            data-testid="openai-ignore-default-service-tier-downgrade-toggle"
+            label={t('admin.accounts.openai.ignoreDefaultServiceTierDowngrade')}
+            description={t('admin.accounts.openai.ignoreDefaultServiceTierDowngradeDesc')}
+            disabled={!isCustomOpenAIBaseUrl(s.apiKeyBaseUrl)}
+            checked={isCustomOpenAIBaseUrl(s.apiKeyBaseUrl) && s.openAIIgnoreDefaultServiceTierDowngradeEnabled}
+            onChange={(value) => set({ openAIIgnoreDefaultServiceTierDowngradeEnabled: value })}
+          />
+          {isCustomOpenAIBaseUrl(s.apiKeyBaseUrl) && !s.openAIIgnoreDefaultServiceTierDowngradeEnabled ? (
+            <FormNotice tone="warning" data-testid="openai-ignore-default-service-tier-downgrade-custom-base-url-hint">
+              {t('admin.accounts.openai.ignoreDefaultServiceTierDowngradeCustomBaseUrlHint')}
+            </FormNotice>
+          ) : null}
+        </FormSection>
+      ) : null}
+
       {platform === 'openai' && s.accountCategory === 'oauth-based' ? (
         <FormSection>
           <ToggleRow
@@ -2615,6 +2635,39 @@ export default function CreateAccountModal({ show, proxies, groups, onClose, onC
             onChange={(value) => set({ codexRequestCompressionEnabled: value })}
           />
         </FormSection>
+      ) : null}
+
+      {/* Codex 视频读取桥接（OpenAI OAuth 三态 / API Key 显式开关） */}
+      {platform === 'openai' && (s.form.type === 'oauth' || s.form.type === 'apikey') ? (
+        <FormSection
+          title={t('admin.accounts.openai.codexVideoReadBridge')}
+          description={
+            s.form.type === 'apikey'
+              ? t('admin.accounts.openai.codexVideoReadBridgeApiKeyDesc')
+              : t('admin.accounts.openai.codexVideoReadBridgeDesc')
+          }
+          action={
+            <div data-testid="create-codex-video-read-bridge-select" style={{ width: '13rem' }}>
+              <Select
+                aria-label={t('admin.accounts.openai.codexVideoReadBridge')}
+                value={s.codexVideoReadBridgeMode}
+                options={
+                  s.form.type === 'apikey'
+                    ? [
+                        { value: 'disabled', label: t('admin.accounts.openai.codexVideoReadBridgeDisabled') },
+                        { value: 'enabled', label: t('admin.accounts.openai.codexVideoReadBridgeEnabled') }
+                      ]
+                    : [
+                        { value: 'inherit', label: t('admin.accounts.openai.codexVideoReadBridgeInherit') },
+                        { value: 'enabled', label: t('admin.accounts.openai.codexVideoReadBridgeEnabled') },
+                        { value: 'disabled', label: t('admin.accounts.openai.codexVideoReadBridgeDisabled') }
+                      ]
+                }
+                onChange={(value) => set({ codexVideoReadBridgeMode: value as 'inherit' | 'enabled' | 'disabled' })}
+              />
+            </div>
+          }
+        />
       ) : null}
 
       {/* Codex 指纹收敛模式（仅 OpenAI OAuth） */}

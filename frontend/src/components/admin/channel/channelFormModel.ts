@@ -37,6 +37,8 @@ export interface FormPricingRule {
   pricing: PricingFormEntry[]
 }
 
+export type CodexVideoReadBridgeChannelMode = 'inherit' | 'enabled' | 'disabled'
+
 // ── Platform Section type ──
 export interface PlatformSection {
   platform: GroupPlatform
@@ -47,6 +49,7 @@ export interface PlatformSection {
   model_pricing: PricingFormEntry[]
   web_search_emulation: boolean
   codex_image_generation_bridge: boolean
+  codex_video_read_bridge: CodexVideoReadBridgeChannelMode
   bedrock_cc_compat: boolean
   account_stats_pricing_rules: FormPricingRule[]
 }
@@ -86,6 +89,7 @@ export function newPlatformSection(platform: GroupPlatform): PlatformSection {
     model_pricing: [],
     web_search_emulation: false,
     codex_image_generation_bridge: false,
+    codex_video_read_bridge: 'inherit',
     bedrock_cc_compat: false,
     account_stats_pricing_rules: []
   }
@@ -271,6 +275,19 @@ export function formToAPI(
     delete featuresConfig.codex_image_generation_bridge
   }
 
+  const codexVideoReadBridge: Record<string, boolean> = {}
+  for (const section of platforms) {
+    if (!section.enabled) continue
+    if (section.platform === 'openai' && section.codex_video_read_bridge !== 'inherit') {
+      codexVideoReadBridge[section.platform] = section.codex_video_read_bridge === 'enabled'
+    }
+  }
+  if (Object.keys(codexVideoReadBridge).length > 0) {
+    featuresConfig.codex_video_read_bridge = codexVideoReadBridge
+  } else {
+    delete featuresConfig.codex_video_read_bridge
+  }
+
   // The backend reads a channel-level boolean; send false explicitly to clear it on update.
   featuresConfig.bedrock_cc_compat = platforms.some(
     (section) => section.enabled && section.platform === 'anthropic' && section.bedrock_cc_compat
@@ -349,6 +366,18 @@ export function apiToForm(
     const webSearchEnabled = wsEmulation?.[platform] === true
     const codexImageGenerationBridge = fc?.codex_image_generation_bridge as Record<string, boolean> | undefined
     const codexImageGenerationBridgeEnabled = codexImageGenerationBridge?.[platform] === true
+    const rawCodexVideoReadBridge = fc?.codex_video_read_bridge
+    let codexVideoReadBridgeMode: CodexVideoReadBridgeChannelMode = 'inherit'
+    if (typeof rawCodexVideoReadBridge === 'boolean') {
+      codexVideoReadBridgeMode = rawCodexVideoReadBridge ? 'enabled' : 'disabled'
+    } else if (rawCodexVideoReadBridge && typeof rawCodexVideoReadBridge === 'object') {
+      const platformValue = (rawCodexVideoReadBridge as Record<string, unknown>)[platform]
+      if (platformValue === true) {
+        codexVideoReadBridgeMode = 'enabled'
+      } else if (platformValue === false) {
+        codexVideoReadBridgeMode = 'disabled'
+      }
+    }
     const bedrockCCCompatEnabled = fc?.bedrock_cc_compat === true
 
     sections.push({
@@ -360,6 +389,7 @@ export function apiToForm(
       model_pricing: pricing,
       web_search_emulation: webSearchEnabled,
       codex_image_generation_bridge: codexImageGenerationBridgeEnabled,
+      codex_video_read_bridge: codexVideoReadBridgeMode,
       bedrock_cc_compat: bedrockCCCompatEnabled,
       account_stats_pricing_rules: []
     })

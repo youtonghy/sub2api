@@ -306,15 +306,27 @@ export default function KeysView() {
   const [showColumnDropdown, setShowColumnDropdown] = useState(false)
   const [pendingCcsRow, setPendingCcsRow] = useState<ApiKey | null>(null)
   const selectingCodexTransport = pendingCcsRow?.group?.platform === 'openai'
-  const ccsClientOptions = selectingCodexTransport
-    ? ([
+  const ccsClientOptions = (() => {
+    if (selectingCodexTransport) {
+      return [
         { clientType: 'codex-http', Icon: Terminal, label: 'codexHttp' },
         { clientType: 'codex-websocket', Icon: Terminal, label: 'codexWebSocket' }
-      ] as const)
-    : ([
+      ] as const
+    }
+    if (pendingCcsRow?.group?.platform === 'composite') {
+      // Composite Responses WebSocket only reaches OpenAI/Grok targets, so Codex
+      // is imported over HTTP (same as the composite Codex config in UseKeyModal).
+      return [
         { clientType: 'claude', Icon: Terminal, label: 'claudeCode' },
+        { clientType: 'codex-http', Icon: Terminal, label: 'codexHttp' },
         { clientType: 'gemini', Icon: Sparkles, label: 'geminiCli' }
-      ] as const)
+      ] as const
+    }
+    return [
+      { clientType: 'claude', Icon: Terminal, label: 'claudeCode' },
+      { clientType: 'gemini', Icon: Sparkles, label: 'geminiCli' }
+    ] as const
+  })()
   const [selectedKey, setSelectedKeyState] = useState<ApiKey | null>(null)
   const [copiedKeyId, setCopiedKeyId] = useState<number | null>(null)
   const [groupSelectorKeyId, setGroupSelectorKeyId] = useState<number | null>(null)
@@ -931,7 +943,7 @@ export default function KeysView() {
   const importToCcswitch = (row: ApiKey) => {
     const platform = row.group?.platform || 'anthropic'
 
-    if (platform === 'antigravity' || platform === 'openai') {
+    if (platform === 'antigravity' || platform === 'openai' || platform === 'composite') {
       setPendingCcsRow(row)
       return
     }

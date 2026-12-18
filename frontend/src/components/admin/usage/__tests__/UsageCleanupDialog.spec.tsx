@@ -4,13 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import UsageCleanupDialog from '../UsageCleanupDialog'
 
-const { listCleanupTasks, showError, paginationProps } = vi.hoisted(() => ({
+const { listCleanupTasks, showError, paginationProps, filtersProps } = vi.hoisted(() => ({
   listCleanupTasks: vi.fn(),
   showError: vi.fn(),
-  paginationProps: { current: null as null | { page: number; onPageChange?: (page: number) => void } }
+  paginationProps: { current: null as null | { page: number; onPageChange?: (page: number) => void } },
+  filtersProps: { current: null as null | Record<string, unknown> }
 }))
 
-vi.mock('../UsageFilters', () => ({ default: () => <div /> }))
+vi.mock('../UsageFilters', () => ({
+  default: (props: Record<string, unknown>) => {
+    filtersProps.current = props
+    return <div />
+  }
+}))
 vi.mock('@/api/admin/usage', () => ({ adminUsageAPI: { listCleanupTasks } }))
 vi.mock('@/stores/app', () => ({ useAppStore: { getState: () => ({ showError }) } }))
 vi.mock('@/i18n/useI18n', () => ({ useI18n: () => ({ t: (key: string) => key, te: () => true, locale: 'en' }) }))
@@ -36,6 +42,7 @@ const flushPromises = () => act(async () => {})
 beforeEach(() => {
   vi.clearAllMocks()
   paginationProps.current = null
+  filtersProps.current = null
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -84,6 +91,26 @@ describe('cleanup task pagination', () => {
     expect(screen.getByTestId('pagination')).toHaveAttribute('data-page', '3')
     expect(document.body.textContent).toContain('#3')
     expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('passes cleanup mode, strips unsupported filters, forwards modelOptions, and previews scope', async () => {
+    listCleanupTasks.mockResolvedValueOnce(page(1))
+    render(
+      <UsageCleanupDialog
+        show
+        filters={{ model: 'gpt-6.3-astra', native_compaction_v2: true, billing_type: 1 }}
+        modelOptions={['gpt-5.6']}
+        startDate="2026-09-01"
+        endDate="2026-09-02"
+      />
+    )
+    await flushPromises()
+    expect(filtersProps.current?.mode).toBe('cleanup')
+    expect(filtersProps.current?.modelOptions).toEqual(['gpt-6.3-astra', 'gpt-5.6'])
+    expect(filtersProps.current?.value).not.toHaveProperty('native_compaction_v2')
+    expect(document.body.textContent).toContain('2026-09-01 – 2026-09-02')
+    expect(document.body.textContent).toContain('gpt-6.3-astra')
+    expect(document.body.textContent).toContain('admin.usage.billingTypeSubscription')
   })
 
   it('ignores a pending result after the dialog is closed and reopened', async () => {

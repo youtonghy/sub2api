@@ -150,7 +150,7 @@ export default function KeyUsageView() {
   // ==================== Ring Animation ====================
   const [ringAnimated, setRingAnimated] = useState(false)
   const [displayPcts, setDisplayPcts] = useState<number[]>([])
-  const animationTimers = useRef<{ timeout?: ReturnType<typeof setTimeout>; frame?: number }>({})
+  const animationTimers = useRef<{ timeout?: ReturnType<typeof setTimeout>; frame?: number; cancelled?: boolean }>({})
 
   const dateRanges = [
     { value: 'today', label: t('keyUsage.dateRangeToday') },
@@ -173,7 +173,9 @@ export default function KeyUsageView() {
     }
     const resetTimer = setInterval(() => { setNow(new Date()) }, 60000)
     const timers = animationTimers.current
+    timers.cancelled = false
     return () => {
+      timers.cancelled = true
       clearInterval(resetTimer)
       if (timers.timeout) clearTimeout(timers.timeout)
       if (timers.frame) cancelAnimationFrame(timers.frame)
@@ -404,13 +406,16 @@ export default function KeyUsageView() {
 
   function triggerRingAnimation(items: RingItem[]) {
     const timers = animationTimers.current
+    if (timers.cancelled) return
     if (timers.timeout) clearTimeout(timers.timeout)
     if (timers.frame) cancelAnimationFrame(timers.frame)
     setRingAnimated(false)
     setDisplayPcts(items.map(() => 0))
 
     timers.frame = requestAnimationFrame(() => {
+      if (timers.cancelled) return
       timers.timeout = setTimeout(() => {
+        if (timers.cancelled) return
         setRingAnimated(true)
 
         // Animate percentage numbers
@@ -419,6 +424,7 @@ export default function KeyUsageView() {
         const targets = items.map((item) => (item.isBalance ? 0 : item.pct))
 
         function tick() {
+          if (timers.cancelled) return
           const elapsed = performance.now() - startTime
           const p = Math.min(elapsed / duration, 1)
           const ease = 1 - Math.pow(1 - p, 3)

@@ -33,6 +33,10 @@ import type {
 } from '@/types'
 import { supportsAccountQuota } from '@/utils/accountQuota'
 import { applyExplicitCacheUpstreamCredentials, isOfficialGeminiBaseUrl } from '@/utils/geminiExplicitCache'
+import {
+  OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY,
+  isCustomOpenAIBaseUrl
+} from './openaiServiceTierBilling'
 import { OPENAI_WS_MODE_OFF, isOpenAIWSModeEnabled, type OpenAIWSMode } from '@/utils/openaiWsMode'
 import { createReactiveStore, type ReactiveStore } from './CreateAccountModal.store'
 import type { OAuthFlowHandle, OAuthFlowState } from './OAuthAuthorizationFlow'
@@ -90,6 +94,7 @@ export interface TempUnschedRuleForm {
 }
 
 export type AccountCategory = 'oauth-based' | 'apikey' | 'bedrock' | 'service_account'
+export type CodexVideoReadBridgeMode = 'inherit' | 'enabled' | 'disabled'
 export type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 export type AnthropicAPIKeyAuthScheme = 'x_api_key' | 'authorization_bearer'
 export type GeminiOAuthType = 'code_assist' | 'google_one' | 'ai_studio'
@@ -214,6 +219,7 @@ const createInitialState = (show: boolean) => ({
   openaiForceFastEnabled: true,
   openaiForceUltrafastEnabled: false,
   openAILongContextBillingEnabled: false,
+  openAIIgnoreDefaultServiceTierDowngradeEnabled: false,
   openAILongContextBillingTouched: false,
   openAICompactMode: 'auto' as OpenAICompactMode,
   openAIResponsesMode: 'auto' as OpenAIResponsesMode,
@@ -227,6 +233,7 @@ const createInitialState = (show: boolean) => ({
   codexCLIOnlyEnabled: false,
   codexCLIOnlyAppServerEnabled: false,
   codexRequestCompressionEnabled: false,
+  codexVideoReadBridgeMode: 'inherit' as CodexVideoReadBridgeMode,
   codexFingerprintMode: 'off' as CodexFingerprintMode,
   anthropicPassthroughEnabled: false,
   anthropicAPIKeyAuthScheme: 'x_api_key' as AnthropicAPIKeyAuthScheme,
@@ -451,7 +458,16 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
   const { t, oauth, openaiOAuth, geminiOAuth, antigravityOAuth, grokOAuth, quotaNotify } = deps
   const store: ReactiveStore<CreateAccountState> = createReactiveStore(createInitialState(deps.initialShow))
   const get = store.get
-  const set = store.set
+  const set = (patch: Partial<CreateAccountState>) => {
+    if (
+      Object.prototype.hasOwnProperty.call(patch, 'apiKeyBaseUrl') &&
+      patch.apiKeyBaseUrl !== get().apiKeyBaseUrl
+    ) {
+      store.set({ ...patch, openAIIgnoreDefaultServiceTierDowngradeEnabled: false })
+      return
+    }
+    store.set(patch)
+  }
   const setForm = (patch: Partial<CreateAccountForm>) => set({ form: { ...get().form, ...patch } })
   const appStore = () => useAppStore.getState()
   // 自动同步上游分组依赖自动探测：开启同步时一并开启探测，关闭探测时一并关闭同步
@@ -866,12 +882,14 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
           openaiPassthroughEnabled: false,
           openaiPassthroughModelFilterEnabled: false,
           openaiFlattenNamespacesEnabled: false,
+          openAIIgnoreDefaultServiceTierDowngradeEnabled: false,
           openAIEndpointCapabilities: ['chat_completions', 'embeddings'],
           openaiOAuthResponsesWebSocketV2Mode: OPENAI_WS_MODE_OFF,
           openaiAPIKeyResponsesWebSocketV2Mode: OPENAI_WS_MODE_OFF,
           codexCLIOnlyEnabled: false,
           codexCLIOnlyAppServerEnabled: false,
-          codexRequestCompressionEnabled: false
+          codexRequestCompressionEnabled: false,
+          codexVideoReadBridgeMode: 'inherit'
         })
       }
       if (newPlatform !== 'anthropic') {
@@ -900,7 +918,17 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
     (s) => [s.accountCategory, s.form.platform] as const,
     ([category, platform]) => {
       if (platform === 'openai' && category !== 'oauth-based') {
-        set({ codexCLIOnlyEnabled: false, codexCLIOnlyAppServerEnabled: false, codexRequestCompressionEnabled: false })
+        set({
+          codexCLIOnlyEnabled: false,
+          codexCLIOnlyAppServerEnabled: false,
+          codexRequestCompressionEnabled: false,
+          codexVideoReadBridgeMode: category === 'apikey' ? 'disabled' : 'inherit'
+        })
+      } else if (platform === 'openai' && category === 'oauth-based') {
+        set({ codexVideoReadBridgeMode: 'inherit' })
+      }
+      if (platform !== 'openai' || category !== 'apikey') {
+        set({ openAIIgnoreDefaultServiceTierDowngradeEnabled: false })
       }
       if (platform !== 'anthropic' || category !== 'apikey') {
         set({ anthropicPassthroughEnabled: false, anthropicAPIKeyAuthScheme: 'x_api_key', webSearchEmulationMode: 'default' })
@@ -1315,6 +1343,7 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       openaiForceFastEnabled: true,
       openaiForceUltrafastEnabled: false,
       openAILongContextBillingEnabled: false,
+      openAIIgnoreDefaultServiceTierDowngradeEnabled: false,
       openAILongContextBillingTouched: false,
       openAICompactMode: 'auto',
       openAIResponsesMode: 'auto',
@@ -1324,6 +1353,7 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       codexCLIOnlyEnabled: false,
       codexCLIOnlyAppServerEnabled: false,
       codexRequestCompressionEnabled: false,
+      codexVideoReadBridgeMode: 'inherit',
       codexFingerprintMode: 'off',
       anthropicPassthroughEnabled: false,
       anthropicAPIKeyAuthScheme: 'x_api_key',
@@ -1426,6 +1456,15 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       delete extra.openai_force_ultrafast
     }
     extra.openai_long_context_billing_enabled = s.openAILongContextBillingEnabled
+    if (
+      s.accountCategory === 'apikey' &&
+      isCustomOpenAIBaseUrl(s.apiKeyBaseUrl) &&
+      s.openAIIgnoreDefaultServiceTierDowngradeEnabled
+    ) {
+      extra[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY] = true
+    } else {
+      delete extra[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY]
+    }
 
     if (s.accountCategory === 'oauth-based' && s.codexCLIOnlyEnabled) {
       extra.codex_cli_only = true
@@ -1442,6 +1481,24 @@ export function createCreateAccountController(deps: CreateAccountControllerDeps)
       extra.codex_request_compression = true
     } else {
       delete extra.codex_request_compression
+    }
+    delete extra.codex_video_read_bridge_enabled
+    if (s.form.type === 'oauth') {
+      if (s.codexVideoReadBridgeMode === 'enabled') {
+        extra.codex_video_read_bridge = true
+      } else if (s.codexVideoReadBridgeMode === 'disabled') {
+        extra.codex_video_read_bridge = false
+      } else {
+        delete extra.codex_video_read_bridge
+      }
+    } else if (s.form.type === 'apikey') {
+      if (s.codexVideoReadBridgeMode === 'enabled') {
+        extra.codex_video_read_bridge = true
+      } else {
+        delete extra.codex_video_read_bridge
+      }
+    } else {
+      delete extra.codex_video_read_bridge
     }
     // 收敛是显式 opt-in：off 即默认值，不落键；device/session/full 必须显式写入，
     // 否则管理员的选择会被当成默认而丢失（#5610）。

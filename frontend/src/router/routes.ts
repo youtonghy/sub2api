@@ -253,7 +253,7 @@ export const appRoutes: AppRouteDef[] = [
     path: '/payment/result',
     name: 'PaymentResult',
     layout: 'none',
-    meta: { requiresAuth: false, requiresAdmin: false, title: 'Payment Result', titleKey: 'payment.result.success', requiresPayment: false },
+    meta: { requiresAuth: false, requiresAdmin: false, title: 'Payment Result', titleKey: 'payment.result.title', requiresPayment: false },
     view: () => import('@/views/user/PaymentResultView'),
   },
   {

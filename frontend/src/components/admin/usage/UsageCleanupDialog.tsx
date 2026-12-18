@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { adminUsageAPI } from '@/api/admin/usage'
 import type { AdminUsageQueryParams, CreateUsageCleanupTaskRequest, UsageCleanupTask } from '@/api/admin/usage'
@@ -10,13 +10,15 @@ import ConfirmDialog from '@/components/common/ConfirmDialog'
 import Pagination from '@/components/common/Pagination'
 import { useI18n } from '@/i18n/useI18n'
 import { useAppStore } from '@/stores/app'
-import { requestTypeToLegacyStream } from '@/utils/usageRequestType'
+import { requestTypeLabelKey } from '@/utils/errorBadges'
+import { requestTypeToLegacyStream, resolveUsageRequestType } from '@/utils/usageRequestType'
 import UsageFilters, { type UsageFiltersValue } from './UsageFilters'
 import styles from './UsageCleanupDialog.module.css'
 
 export interface UsageCleanupDialogProps {
   show: boolean
   filters: AdminUsageQueryParams
+  modelOptions?: string[]
   startDate: string
   endDate: string
   onClose?: () => void
@@ -53,14 +55,19 @@ const getUserTimezone = () => {
 
 const canCancel = (task: UsageCleanupTask) => task.status === 'pending' || task.status === 'running'
 
-export default function UsageCleanupDialog({ show, filters, startDate, endDate, onClose }: UsageCleanupDialogProps) {
+export default function UsageCleanupDialog({ show, filters, modelOptions, startDate, endDate, onClose }: UsageCleanupDialogProps) {
   const { t } = useI18n()
 
-  const [localFilters, setLocalFilters] = useState<AdminUsageQueryParams>({})
-  const localFiltersRef = useRef<AdminUsageQueryParams>({})
+  const [localFilters, setLocalFilters] = useState<Partial<CreateUsageCleanupTaskRequest>>({})
+  const localFiltersRef = useRef<Partial<CreateUsageCleanupTaskRequest>>({})
   const [localStartDate, setLocalStartDate] = useState('')
   const [localEndDate, setLocalEndDate] = useState('')
   const localRangeRef = useRef({ start: '', end: '' })
+  const cleanupModelOptions = useMemo(() => {
+    const options = modelOptions ?? []
+    const model = localFilters.model
+    return model && !options.includes(model) ? [model, ...options] : options
+  }, [modelOptions, localFilters.model])
 
   const [tasks, setTasks] = useState<UsageCleanupTask[]>([])
   const [tasksLoading, setTasksLoading] = useState(false)
@@ -92,8 +99,8 @@ export default function UsageCleanupDialog({ show, filters, startDate, endDate, 
   }
 
   const updateLocalFilters = (next: UsageFiltersValue) => {
-    localFiltersRef.current = next as AdminUsageQueryParams
-    setLocalFilters(next as AdminUsageQueryParams)
+    localFiltersRef.current = next as Partial<CreateUsageCleanupTaskRequest>
+    setLocalFilters(next as Partial<CreateUsageCleanupTaskRequest>)
   }
 
   const resetFilters = () => {
@@ -101,7 +108,18 @@ export default function UsageCleanupDialog({ show, filters, startDate, endDate, 
     localRangeRef.current = { start, end }
     setLocalStartDate(start)
     setLocalEndDate(end)
-    updateLocalFilters({ ...source, start_date: start, end_date: end })
+    updateLocalFilters({
+      start_date: start,
+      end_date: end,
+      user_id: source.user_id,
+      api_key_id: source.api_key_id,
+      account_id: source.account_id,
+      group_id: source.group_id,
+      model: source.model,
+      request_type: source.request_type,
+      stream: source.stream,
+      billing_type: source.billing_type
+    })
     setPage(1)
     setTasksTotal(0)
   }
@@ -190,13 +208,12 @@ export default function UsageCleanupDialog({ show, filters, startDate, endDate, 
     setCancelConfirmVisible(true)
   }
 
-  const buildPayload = (): CreateUsageCleanupTaskRequest | null => {
-    const { start, end } = localRangeRef.current
-    const current = localFiltersRef.current
-    if (!start || !end) {
-      useAppStore.getState().showError(t('admin.usage.cleanup.missingRange'))
-      return null
-    }
+  const buildCleanupPayload = (
+    current: Partial<CreateUsageCleanupTaskRequest>,
+    start: string,
+    end: string
+  ): CreateUsageCleanupTaskRequest | null => {
+    if (!start || !end) return null
 
     const payload: CreateUsageCleanupTaskRequest = {
       start_date: start,
@@ -235,9 +252,29 @@ export default function UsageCleanupDialog({ show, filters, startDate, endDate, 
     return payload
   }
 
+  const cleanupScope = (() => {
+    const payload = buildCleanupPayload(localFilters, localStartDate, localEndDate)
+    if (!payload) return t('admin.usage.cleanup.missingRange')
+    const hasRequestType = payload.request_type != null || payload.stream != null
+    const billingTypes = [t('admin.usage.billingTypeBalance'), t('admin.usage.billingTypeSubscription')]
+    return [
+      `${t('admin.usage.cleanup.range')}: ${payload.start_date} – ${payload.end_date} (${payload.timezone})`,
+      `${t('usage.model')}: ${payload.model?.trim() || t('admin.usage.allModels')}`,
+      payload.user_id && `${t('admin.usage.userFilter')} #${payload.user_id}`,
+      payload.api_key_id && `${t('usage.apiKeyFilter')} #${payload.api_key_id}`,
+      payload.account_id && `${t('admin.usage.account')} #${payload.account_id}`,
+      payload.group_id && `${t('admin.usage.group')} #${payload.group_id}`,
+      hasRequestType && `${t('usage.type')}: ${t(requestTypeLabelKey(resolveUsageRequestType(payload)))}`,
+      payload.billing_type != null && `${t('admin.usage.billingType')}: ${billingTypes[payload.billing_type] ?? payload.billing_type}`
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  })()
+
   const submitCleanup = async () => {
-    const payload = buildPayload()
+    const payload = buildCleanupPayload(localFiltersRef.current, localRangeRef.current.start, localRangeRef.current.end)
     if (!payload) {
+      useAppStore.getState().showError(t('admin.usage.cleanup.missingRange'))
       setConfirmVisible(false)
       return
     }
@@ -351,11 +388,14 @@ export default function UsageCleanupDialog({ show, filters, startDate, endDate, 
         }
       >
         <div className={styles.content}>
+          <p className={styles.scope}>{cleanupScope}</p>
           <UsageFilters
             value={localFilters}
+            modelOptions={cleanupModelOptions}
             onValueChange={updateLocalFilters}
             startDate={localStartDate}
             endDate={localEndDate}
+            mode="cleanup"
             exporting={false}
             showActions={false}
             flat
@@ -397,7 +437,9 @@ export default function UsageCleanupDialog({ show, filters, startDate, endDate, 
         danger
         onConfirm={() => void submitCleanup()}
         onCancel={() => setConfirmVisible(false)}
-      />
+      >
+        <p className={styles.scope}>{cleanupScope}</p>
+      </ConfirmDialog>
 
       <ConfirmDialog
         show={cancelConfirmVisible}

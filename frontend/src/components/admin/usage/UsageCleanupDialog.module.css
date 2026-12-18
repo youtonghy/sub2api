@@ -3,6 +3,13 @@
   gap: var(--space-4);
 }
 
+.scope {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+}
+
 .tasks {
   display: grid;
   gap: var(--space-3);
